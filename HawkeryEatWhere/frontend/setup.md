@@ -1,6 +1,6 @@
 # HawkeryEatWhere frontend
 
-Mobile-first React + TypeScript app, built with Vite and styled with Tailwind CSS. Firebase Authentication and Cloud Firestore are initialized in `src/firebase.ts` when local Firebase settings are present. Authentication operations live in `src/services/authService.ts`.
+Mobile-first React + TypeScript app, built with Vite and styled with Tailwind CSS. Shared Firebase Authentication is initialized in `src/lib/firebase.ts`; Firestore lives in `src/lib/firestore.ts` and loads only in features that use it. The authentication screen and methods are grouped under `src/features/auth/`.
 
 ## Run locally
 
@@ -22,8 +22,9 @@ npm run preview # Serve the production build locally
 
 ## Source layout
 
-- `src/App.tsx` — app entry screen; feature screens can be added as they are implemented.
-- `src/firebase.ts` — shared Firebase app, Authentication, and Firestore instances.
-- `src/services/authService.ts` — documented email/password account creation and sign-in, sign-out, and auth-state subscription methods. Firebase errors propagate to the caller.
-- `src/index.css` — Tailwind entry point and small global defaults.
+- `src/App.tsx` — app composition entry.
+- `src/features/auth/` — sign-in/account creation screen, auth methods, feature styles, and auth imagery.
+- `src/lib/firebase.ts` — shared Firebase app and Authentication instance.
+- `src/lib/firestore.ts` — Firestore instance, loaded only by features that use it.
+- `src/styles/global.css` — Tailwind entry point, design tokens, and global defaults.
 - `vite.config.ts` — React and Tailwind Vite plugins.

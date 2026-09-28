@@ -7,7 +7,7 @@ import {
   type UserCredential,
 } from 'firebase/auth'
 
-import { auth } from '../firebase' // retrieve the auth object from firebase.ts
+import { auth } from '../../lib/firebase'
 
 // Return configured Firebase Auth object, or explain why auth operations cannot run.
 function getConfiguredAuth() {
