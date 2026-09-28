@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { User } from 'firebase/auth'
 import { auth } from '../../lib/firebase'
-import { createAccountWithEmail, observeAuthState, signInWithEmail } from './authService'
+import { createAccountWithEmail, observeAuthState, signInWithEmail, signOutCurrentUser } from './authService'
 import './auth.css'
 import hawkeryEatWhereLogo from './assets/HawkeryEatWhere_Logo.png'
 
@@ -12,7 +12,7 @@ function getAuthErrorMessage(error: unknown): string {
 
   switch (code) {
     case 'auth/invalid-credential':
-      return 'Email or passowrd is incorrect'
+      return 'Email or password is incorrect'
     case 'auth/user-not-found':
       return 'This account does not exist'
     case 'auth/wrong-password':
@@ -91,6 +91,24 @@ function AuthScreen() {
     }
   }
 
+  // After the user clicks on the registration submit button, we show a new state that helps to
+  // bring the user back to the login page
+  async function handleBackToSignIn() {
+    setPending(true)
+    setErrorMessage('')
+    try {
+      await signOutCurrentUser()
+      setMode('sign-in')
+      setSuccessMessage('')
+      setPassword('')
+      setConfirmPassword('')
+    } catch (error) {
+      setErrorMessage(getAuthErrorMessage(error))
+    } finally {
+      setPending(false)
+    }
+  }
+
   // The main HTML UI for the login logout authentication screen
   return (
     <main className="auth-layout">
@@ -113,6 +131,19 @@ function AuthScreen() {
             <div className="auth-success" role="status">
               <h2>{successMessage || 'You are signed in.'}</h2>
               <p>{user.email}</p>
+              {successMessage === 'Your account is ready.' && (
+                <>
+                  {errorMessage && <p className="auth-message auth-error" role="alert">{errorMessage}</p>}
+                  <button
+                    className="auth-back-to-sign-in"
+                    type="button"
+                    onClick={handleBackToSignIn}
+                    disabled={pending}
+                  >
+                    {pending ? 'Returning to sign in…' : 'Back to sign in'}
+                  </button>
+                </>
+              )}
             </div>
           ) : (
             <section className="auth-form-section" aria-labelledby="form-title">
