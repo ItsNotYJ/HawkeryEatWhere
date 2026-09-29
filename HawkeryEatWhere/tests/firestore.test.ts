@@ -45,8 +45,11 @@ test('registration, name changes and favourites survive sign in', async () => {
 
   await profileService.updateDisplayName(first.user, 'Alice')
   await favouriteService.addFavourite(first.user, 'nea_119477')
+  const firstSavedAt = (await favouriteService.listFavourites(first.user))[0].savedAt
   await favouriteService.addFavourite(first.user, 'nea_119477')
-  expect((await favouriteService.listFavourites(first.user)).map((item) => item.centreId)).toEqual(['nea_119477'])
+  const favourites = await favouriteService.listFavourites(first.user)
+  expect(favourites.map((item) => item.centreId)).toEqual(['nea_119477'])
+  expect(favourites[0].savedAt.isEqual(firstSavedAt)).toBe(true)
 
   await authService.signOutCurrentUser()
   const next = await authService.signInWithEmail(email, 'password123')
