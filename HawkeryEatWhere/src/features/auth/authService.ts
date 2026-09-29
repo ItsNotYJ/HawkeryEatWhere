@@ -1,5 +1,6 @@
 import {
   createUserWithEmailAndPassword,
+  deleteUser,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signOut,
@@ -8,6 +9,19 @@ import {
 } from 'firebase/auth'
 
 import { auth } from '../../lib/firebase'
+import { ensureUserProfile } from './profileService'
+
+const pendingProfiles = new Map<string, Promise<void>>()
+
+// Share one profile check when registration and auth listeners run together.
+function prepareProfile(user: User): Promise<void> {
+  const pending = pendingProfiles.get(user.uid)
+  if (pending) return pending
+
+  const next = ensureUserProfile(user).finally(() => pendingProfiles.delete(user.uid))
+  pendingProfiles.set(user.uid, next)
+  return next
+}
 
 // Return configured Firebase Auth object, or explain why auth operations cannot run.
 function getConfiguredAuth() {
@@ -18,14 +32,33 @@ function getConfiguredAuth() {
   return auth
 }
 
-// Create a Firebase email/password account. Firebase errors propagate to the caller.
-export function createAccountWithEmail(email: string, password: string): Promise<UserCredential> {
-  return createUserWithEmailAndPassword(getConfiguredAuth(), email, password)
+// Create Auth identity and its Firestore profile before reporting account creation.
+export async function createAccountWithEmail(email: string, password: string): Promise<UserCredential> {
+  const credential = await createUserWithEmailAndPassword(getConfiguredAuth(), email, password)
+  try {
+    await prepareProfile(credential.user)
+    return credential
+  } catch (error) {
+    // Remove an incomplete new identity. If cleanup fails, sign out so sign in can retry.
+    try {
+      await deleteUser(credential.user)
+    } catch {
+      await signOut(getConfiguredAuth())
+    }
+    throw new Error('Account profile could not be created. Please try again.', { cause: error })
+  }
 }
 
-// Sign in with an existing Firebase email/password account. Firebase errors propagate to the caller.
-export function signInWithEmail(email: string, password: string): Promise<UserCredential> {
-  return signInWithEmailAndPassword(getConfiguredAuth(), email, password)
+// Restore a missing profile on sign in without replacing a changed display name.
+export async function signInWithEmail(email: string, password: string): Promise<UserCredential> {
+  const credential = await signInWithEmailAndPassword(getConfiguredAuth(), email, password)
+  try {
+    await prepareProfile(credential.user)
+    return credential
+  } catch (error) {
+    await signOut(getConfiguredAuth())
+    throw new Error('Account profile could not be loaded. Please try again.', { cause: error })
+  }
 }
 
 // Sign out the currently authenticated Firebase user. Firebase errors propagate to the caller.
@@ -33,7 +66,24 @@ export function signOutCurrentUser(): Promise<void> {
   return signOut(getConfiguredAuth())
 }
 
-// Subscribe to Firebase session changes; returns an unsubscribe function for component cleanup.
+// Wait for the profile before exposing an authenticated session to the app.
 export function observeAuthState(onChange: (user: User | null) => void): () => void {
-  return onAuthStateChanged(getConfiguredAuth(), onChange)
+  let generation = 0
+  const unsubscribe = onAuthStateChanged(getConfiguredAuth(), (user) => {
+    const current = ++generation
+    if (!user) {
+      onChange(null)
+      return
+    }
+
+    void prepareProfile(user).then(
+      () => { if (current === generation) onChange(user) },
+      () => { if (current === generation) onChange(null) },
+    )
+  })
+
+  return () => {
+    generation++
+    unsubscribe()
+  }
 }

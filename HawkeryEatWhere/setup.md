@@ -1,6 +1,6 @@
-# HawkeryEatWhere frontend
+# HawkeryEatWhere setup
 
-Mobile-first React + TypeScript app, built with Vite and styled with Tailwind CSS. Shared Firebase Authentication is initialized in `src/lib/firebase.ts`; Firestore lives in `src/lib/firestore.ts` and loads only in features that use it. The authentication screen and methods are grouped under `src/features/auth/`.
+The React application lives in this folder. Firebase Authentication handles identity. Firestore stores user profiles and favourite centre IDs. No new screens use the favourite service yet.
 
 ## Run locally
 
@@ -19,6 +19,34 @@ npm run lint    # Check source with Oxlint
 npm run build   # Type-check and create production build
 npm run preview # Serve the production build locally
 ```
+
+## Firestore data and testing
+
+`users/{uid}` stores `displayName` and `createdAt`. The first profile uses the Firebase Authentication email as its display name. Later sign ins preserve a changed name.
+
+`users/{uid}/favourites/{centreId}` stores `centreId` and `savedAt`. It contains no copied centre details. Centre IDs use letters, numbers, underscores, and hyphens, with a maximum of 100 characters. The public data adapter will resolve them into current centre details later.
+
+`src/features/auth/profileService.ts` creates missing profiles and provides profile reads and display name updates. `src/features/favourites/favouriteService.ts` adds, lists, and removes saved centre IDs. Both require the signed in Firebase user. Firestore Rules enforce ownership and limit profile updates to the display name. Input checks for names and centre IDs remain in the services. Protected wallet, purchase, points, progress, and voucher records reject direct client writes.
+
+Java is needed for the Firestore emulator. The first emulator run downloads its local binary. No real Firebase project or API key is needed for these tests.
+
+```sh
+npm run test:firestore
+npm run lint
+npm run build
+```
+
+The test command starts temporary Authentication and Firestore emulators, runs service and Rules checks, then stops them. Tests cover first profile creation, missing profile recovery on sign in, a changed name surviving sign in, favourite add and remove, and denied cross account or protected writes. A failed test exits with a nonzero status. If ports 8080 or 9099 are in use, stop the process using those ports before retrying.
+
+For a manual check against a configured development Firebase project, register with an email, then inspect `users/{uid}` in the Firebase console. The display name should equal the email and `createdAt` should exist. Sign out and sign in again to confirm the same profile remains. Service methods for changing the name and saving favourites currently have no screen controls. Use emulator tests for those operations. Deploy `firestore.rules` before testing real project access. Do not use production user accounts for this check.
+
+The emulator does not change live Firebase Rules. Before deploying, review the current Rules in the Firebase console. This command replaces the live Rules for the configured project.
+
+```sh
+npm.cmd exec -- firebase deploy --only firestore:rules --project hawkeryeatwhere-sc2006
+```
+
+Do not put a data.gov.sg API key in a `VITE_` variable. Browser code exposes these values. The later server adapter will hold that key as a server secret. Current backend work and later phases are recorded in `implementation.md`.
 
 ## Source layout
 
