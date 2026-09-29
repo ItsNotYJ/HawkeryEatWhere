@@ -46,7 +46,22 @@ The emulator does not change live Firebase Rules. Before deploying, review the c
 npm.cmd exec -- firebase deploy --only firestore:rules --project hawkeryeatwhere-sc2006
 ```
 
-Do not put a data.gov.sg API key in a `VITE_` variable. Browser code exposes these values. The later server adapter will hold that key as a server secret. Current backend work and later phases are recorded in `implementation.md`.
+Do not put a data.gov.sg API key in a `VITE_` variable. Browser code exposes these values. Keep the key in the server environment. Current backend work and later phases are recorded in `memory/implementation.md`.
+
+## Public data adapters
+
+`server/dataGovSg.ts` fetches NEA centre GeoJSON and the paginated closure schedule. It returns stable centre IDs, confirmed closure date ranges, and source update times. Unconfirmed dates remain marked as such. `closuresByCentreId` links rows only when a postal code identifies one centre and one closure row. Unmatched centres keep an unknown closure status. Invalid responses and rate limits produce errors so callers can show unavailable data and offer retry.
+
+`fetchCentres` and `fetchClosures` each return records with a source object. The source object contains the dataset page, publisher update time and fetch time. `DataGovSgError.kind` identifies unavailable service, rate limit and invalid data errors. A caller should use only closure periods with both dates when deciding whether a centre is closed.
+
+The adapter runs only on a server. Set `DATA_GOV_SG_API_KEY` in the server environment for higher request limits. Public testing works without a key. Do not import this module into `src` or expose the key through a `VITE_` variable. No screen or deployed endpoint uses the adapter yet.
+
+```sh
+npm run test:datasets
+npm run build
+```
+
+The dataset test uses mocked responses and does not call data.gov.sg. Live API checks need a server environment with network access. Run the adapters from server code when a backend endpoint is added.
 
 ## Source layout
 
