@@ -32,8 +32,8 @@ export async function getUserProfile(user: User): Promise<UserProfile | null> {
 // Only the display name may change. Firestore Rules repeat this validation.
 export async function updateDisplayName(user: User, name: string): Promise<void> {
   const displayName = name.trim()
-  if (!displayName || displayName.length > 80) {
-    throw new Error('Display name must contain 1 to 80 characters.')
+  if (!displayName || displayName.length > 50) {
+    throw new Error('Display name must contain 1 to 50 characters.')
   }
   await updateDoc(profileRef(user), { displayName })
 }

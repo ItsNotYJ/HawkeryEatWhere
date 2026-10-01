@@ -11,11 +11,15 @@ service cloud.firestore {
       allow get: if owns(userId);
       allow create: if owns(userId)
         && request.resource.data.keys().hasOnly(['displayName', 'createdAt'])
-        && request.resource.data.displayName is string;
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1
+        && request.resource.data.displayName.size() <= 50;
       // A user may change their name, but cannot change other profile fields.
       allow update: if owns(userId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName'])
-        && request.resource.data.displayName is string;
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1
+        && request.resource.data.displayName.size() <= 50;
 
       match /favourites/{centreId} {
         // Favourites belong to the same user as the parent profile.
