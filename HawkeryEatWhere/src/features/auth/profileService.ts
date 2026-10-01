@@ -13,13 +13,15 @@ function profileRef(user: User) {
 }
 
 // Create a profile once. A later sign in must not replace a name chosen by the user.
-export async function ensureUserProfile(user: User): Promise<void> {
+// Seed with the chosen display name when supplied, otherwise fall back to the email.
+export async function ensureUserProfile(user: User, chosenDisplayName?: string): Promise<void> {
   if (!user.email) throw new Error('An email address is required to create a profile.')
 
+  const displayName = chosenDisplayName?.trim() || user.email
   const ref = profileRef(user)
   await runTransaction(ref.firestore, async (transaction) => {
     if ((await transaction.get(ref)).exists()) return
-    transaction.set(ref, { displayName: user.email, createdAt: serverTimestamp() })
+    transaction.set(ref, { displayName, createdAt: serverTimestamp() })
   })
 }
 

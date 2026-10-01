@@ -14,11 +14,12 @@ import { ensureUserProfile } from './profileService'
 const pendingProfiles = new Map<string, Promise<void>>()
 
 // Share one profile check when registration and auth listeners run together.
-function prepareProfile(user: User): Promise<void> {
+// chosenDisplayName seeds a new profile on account creation; restore paths pass none.
+function prepareProfile(user: User, chosenDisplayName?: string): Promise<void> {
   const pending = pendingProfiles.get(user.uid)
   if (pending) return pending
 
-  const next = ensureUserProfile(user).finally(() => pendingProfiles.delete(user.uid))
+  const next = ensureUserProfile(user, chosenDisplayName).finally(() => pendingProfiles.delete(user.uid))
   pendingProfiles.set(user.uid, next)
   return next
 }
@@ -33,10 +34,10 @@ function getConfiguredAuth() {
 }
 
 // Create Auth identity and its Firestore profile before reporting account creation.
-export async function createAccountWithEmail(email: string, password: string): Promise<UserCredential> {
+export async function createAccountWithEmail(email: string, password: string, displayName: string): Promise<UserCredential> {
   const credential = await createUserWithEmailAndPassword(getConfiguredAuth(), email, password)
   try {
-    await prepareProfile(credential.user)
+    await prepareProfile(credential.user, displayName)
     return credential
   } catch (error) {
     // Remove an incomplete new identity. If cleanup fails, sign out so sign in can retry.
