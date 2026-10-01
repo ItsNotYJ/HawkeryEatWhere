@@ -27,7 +27,13 @@ service cloud.firestore {
       }
     }
 
-    // Balances, purchases, points, progress and vouchers need trusted Functions later.
+    // Protected Record paths (CDC Wallet balance, Hawker Points, Reward Vouchers,
+    // Transactions, Challenge/Trail Progress) are reserved here. Foundation creates
+    // no such documents and grants no access. A later feature spec that owns a
+    // Protected Record MAY add an `allow get: if owns(ownerUid)` rule to grant the
+    // owner read only; it MUST NOT grant client write. Writes stay with Trusted
+    // Cloud Functions (R7 AC1, R7 AC2). The catch-all deny below keeps every path
+    // not explicitly granted unreadable and unwritable from any client (R7 AC3).
     match /{document=**} {
       allow read, write: if false;
     }
