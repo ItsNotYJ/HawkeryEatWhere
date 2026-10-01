@@ -40,8 +40,10 @@ afterAll(async () => {
 
 test('registration, name changes and favourites survive sign in', async () => {
   const email = 'alice@example.com'
-  const first = await authService.createAccountWithEmail(email, 'password123')
-  expect((await profileService.getUserProfile(first.user))?.displayName).toBe(email)
+  const first = await authService.createAccountWithEmail(email, 'password123', 'Alice Chosen')
+  // The chosen display name is seeded, not the email, even though the auth listener fires
+  // during registration and would otherwise win the create-once write with a nameless check.
+  expect((await profileService.getUserProfile(first.user))?.displayName).toBe('Alice Chosen')
 
   await profileService.updateDisplayName(first.user, 'Alice')
   await favouriteService.addFavourite(first.user, 'nea_119477')

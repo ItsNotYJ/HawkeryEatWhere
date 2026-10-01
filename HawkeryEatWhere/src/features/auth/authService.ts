@@ -12,14 +12,28 @@ import { auth } from '../../lib/firebase'
 import { ensureUserProfile } from './profileService'
 
 const pendingProfiles = new Map<string, Promise<void>>()
+// Names chosen at registration, stashed by uid so the auth listener (which fires the moment
+// the identity is created, before createAccountWithEmail resumes) seeds the chosen name
+// instead of the email. Without this the listener's nameless check can win the create-once race.
+const chosenNames = new Map<string, string>()
+// True while createAccountWithEmail is seeding a new profile. The auth listener fires the
+// moment the identity is created; during that window it must let the create path own the
+// create-once write (which carries the chosen name) rather than race it with a nameless check.
+let registrationInFlight = false
 
 // Share one profile check when registration and auth listeners run together.
 // chosenDisplayName seeds a new profile on account creation; restore paths pass none.
 function prepareProfile(user: User, chosenDisplayName?: string): Promise<void> {
+  if (chosenDisplayName) chosenNames.set(user.uid, chosenDisplayName)
+
   const pending = pendingProfiles.get(user.uid)
   if (pending) return pending
 
-  const next = ensureUserProfile(user, chosenDisplayName).finally(() => pendingProfiles.delete(user.uid))
+  const name = chosenDisplayName ?? chosenNames.get(user.uid)
+  const next = ensureUserProfile(user, name).finally(() => {
+    pendingProfiles.delete(user.uid)
+    chosenNames.delete(user.uid)
+  })
   pendingProfiles.set(user.uid, next)
   return next
 }
@@ -35,6 +49,7 @@ function getConfiguredAuth() {
 
 // Create Auth identity and its Firestore profile before reporting account creation.
 export async function createAccountWithEmail(email: string, password: string, displayName: string): Promise<UserCredential> {
+  registrationInFlight = true
   const credential = await createUserWithEmailAndPassword(getConfiguredAuth(), email, password)
   try {
     await prepareProfile(credential.user, displayName)
@@ -47,6 +62,8 @@ export async function createAccountWithEmail(email: string, password: string, di
       await signOut(getConfiguredAuth())
     }
     throw new Error('Account profile could not be created. Please try again.', { cause: error })
+  } finally {
+    registrationInFlight = false
   }
 }
 
@@ -77,7 +94,14 @@ export function observeAuthState(onChange: (user: User | null) => void): () => v
       return
     }
 
-    void prepareProfile(user).then(
+    // During registration the create path owns the create-once write and its chosen name.
+    // Reuse its pending check if it has started; otherwise skip seeding here so a nameless
+    // check never wins the race and stores the email.
+    const check = registrationInFlight
+      ? pendingProfiles.get(user.uid) ?? Promise.resolve()
+      : prepareProfile(user)
+
+    void check.then(
       () => { if (current === generation) onChange(user) },
       () => { if (current === generation) onChange(null) },
     )
