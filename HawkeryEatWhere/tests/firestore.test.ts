@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { initializeTestEnvironment, assertFails, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
+import { initializeTestEnvironment, assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
 import { connectAuthEmulator, createUserWithEmailAndPassword, signOut, type Auth } from 'firebase/auth'
 import { connectFirestoreEmulator, deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc, type Firestore } from 'firebase/firestore'
 
@@ -60,6 +60,27 @@ test('registration, name changes and favourites survive sign in', async () => {
   expect(await favouriteService.listFavourites(next.user)).toEqual([])
 })
 
+// Property 2: Profile creation never overwrites.
+// Validates: Requirements R2 AC3, R1 AC2
+test('registration seeds the chosen name and a later sign in never overwrites it', async () => {
+  await authService.signOutCurrentUser()
+  const email = 'bob@example.com'
+  const chosen = 'Bob Chosen'
+  const created = await authService.createAccountWithEmail(email, 'password123', chosen)
+  const uid = created.user.uid
+
+  // The chosen name is stored under the user's uid, not the email.
+  const profileRef = doc(db, 'users', uid)
+  expect((await getDoc(profileRef)).data()?.displayName).toBe(chosen)
+
+  // A first sign-in restore runs ensureUserProfile again but must not replace the chosen name.
+  await authService.signOutCurrentUser()
+  const next = await authService.signInWithEmail(email, 'password123')
+  expect(next.user.uid).toBe(uid)
+  expect((await getDoc(profileRef)).data()?.displayName).toBe(chosen)
+  expect((await profileService.getUserProfile(next.user))?.displayName).toBe(chosen)
+})
+
 test('first sign in restores a missing profile', async () => {
   await authService.signOutCurrentUser()
   await createUserWithEmailAndPassword(auth, 'legacy@example.com', 'password123')
@@ -96,4 +117,25 @@ test('rules reject cross user and protected writes', async () => {
   await assertFails(updateDoc(profile, { createdAt: serverTimestamp() }))
   await assertFails(updateDoc(profile, { displayName: 123 }))
   await assertFails(setDoc(doc(alice, 'users', 'rule-alice', 'wallet', 'cdc'), { balance: 100 }))
+})
+
+test('rules enforce the 1 to 50 display name bound', async () => {
+  const carol = rules.authenticatedContext('rule-carol', { email: 'rule-carol@example.com' }).firestore()
+  const profile = doc(carol, 'users', 'rule-carol')
+
+  // Accept a 50-character name on create.
+  await assertSucceeds(setDoc(profile, { displayName: 'c'.repeat(50), createdAt: serverTimestamp() }))
+  // Accept a 50-character name on update.
+  await assertSucceeds(updateDoc(profile, { displayName: 'd'.repeat(50) }))
+  // Reject a 51-character name on update.
+  await assertFails(updateDoc(profile, { displayName: 'd'.repeat(51) }))
+  // Reject an empty name on update.
+  await assertFails(updateDoc(profile, { displayName: '' }))
+
+  // Reject a 51-character name on create.
+  const long = rules.authenticatedContext('rule-long', { email: 'rule-long@example.com' }).firestore()
+  await assertFails(setDoc(doc(long, 'users', 'rule-long'), { displayName: 'e'.repeat(51), createdAt: serverTimestamp() }))
+  // Reject an empty name on create.
+  const empty = rules.authenticatedContext('rule-empty', { email: 'rule-empty@example.com' }).firestore()
+  await assertFails(setDoc(doc(empty, 'users', 'rule-empty'), { displayName: '', createdAt: serverTimestamp() }))
 })
