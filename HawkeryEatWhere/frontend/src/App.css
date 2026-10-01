@@ -1,0 +1,45 @@
+.desktop-notice {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .mobile-app {
+    display: none;
+  }
+
+  .desktop-notice {
+    display: grid;
+    min-height: 100svh;
+    align-content: center;
+    justify-items: center;
+    padding: 32px;
+    background: var(--color-cream);
+    color: var(--color-ink);
+    text-align: center;
+  }
+
+  .desktop-notice img {
+    width: 300px;
+    height: 300px;
+    object-fit: contain;
+  }
+
+  .desktop-notice-sorry {
+    margin: -20px 0 8px 0;
+    color: var(--color-chilli);
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .desktop-notice h1 {
+    max-width: 520px;
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 30px;
+    font-weight: 500;
+  }
+
+  .desktop-notice p:last-child {
+    margin: 12px 0 0;
+  }
+}

@@ -1,0 +1,72 @@
+import { useState } from 'react'
+import QRPaymentScreen from '../qrpayment/QRPaymentScreen'
+import RewardsScreen from '../rewards/RewardsScreen'
+import SearchScreen from '../search/SearchScreen'
+import TrailsScreen from '../trails/TrailsScreen'
+import './home.css'
+
+// Navbar labels and icons, order here sets their display order.
+const pages = [
+  {
+    label: 'Home',
+    icon: <svg viewBox="0 0 24 24"><path d="m3.5 10 8.5-7 8.5 7v10.5h-6v-7h-5v7h-6z" /></svg>,
+  },
+  {
+    label: 'Search',
+    icon: <svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></svg>,
+  },
+  {
+    label: 'Scan QR',
+    icon: <svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM19 14h2M19 18v3M14 20h3" /></svg>,
+  },
+  {
+    label: 'Rewards',
+    icon: <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="5.5" /><path d="m8.5 13-1 8 4.5-2.5 4.5 2.5-1-8M12 5.5l.8 1.7 1.9.3-1.4 1.4.3 1.9-1.6-.9-1.6.9.3-1.9-1.4-1.4 1.9-.3z" /></svg>,
+  },
+  {
+    label: 'Trails',
+    icon: <svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="6" r="2.5" /><path d="M8.5 18h3a3 3 0 0 0 3-3v-3a3 3 0 0 1 3-3" /></svg>,
+  },
+] as const
+type Page = (typeof pages)[number]['label']
+
+function HomeScreen() {
+  // Tracks selected tab, shared shell keeps navbar mounted during page changes.
+  const [activePage, setActivePage] = useState<Page>('Home')
+
+  // Maps each selected tab to its screen component.
+  const screen = {
+    Home: <h1 className="home-title">Home</h1>,
+    Search: <SearchScreen />,
+    'Scan QR': <QRPaymentScreen />,
+    Rewards: <RewardsScreen />,
+    Trails: <TrailsScreen />,
+  }[activePage]
+
+  return (
+    <main className="home-screen">
+      {/* Changing this key replays the page entrance transition. */}
+      <section key={activePage} className="home-page" aria-live="polite">
+        {screen}
+      </section>
+      
+      {/* Navbar buttons update activePage and expose the selected destination. */}
+      <nav className="home-nav" aria-label="Main navigation">
+        {pages.map((page) => (
+          <button
+            key={page.label}
+            type="button"
+            className={`home-nav-item${activePage === page.label ? ' is-active' : ''}`}
+            aria-current={activePage === page.label ? 'page' : undefined}
+            onClick={() => setActivePage(page.label)}
+          >
+            <span className="home-nav-icon" aria-hidden="true">{page.icon}</span>
+            <span>{page.label}</span>
+          </button>
+        ))}
+      </nav>
+    </main>
+  )
+}
+
+export default HomeScreen
