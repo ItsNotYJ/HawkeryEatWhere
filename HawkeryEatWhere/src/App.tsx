@@ -9,13 +9,32 @@ import './App.css'
 
 function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined)
+  const [waited, setWaited] = useState(false)
 
   useEffect(() => {
     if (!auth) return
-    return observeAuthState(setUser)
+    const timer = setTimeout(() => setWaited(true), 10000)
+    const unsubscribe = observeAuthState(setUser)
+    return () => {
+      clearTimeout(timer)
+      unsubscribe?.()
+    }
   }, [])
 
-  const screen = auth && user === undefined ? null : user ? <HomeScreen /> : <AuthScreen />
+  // R4: deny every non-auth surface until the session resolves. While resolving
+  // (user === undefined and auth configured), show a loading indicator and no
+  // screen; after the 10-second fallback, stop waiting and show the Auth Entry Screen.
+  const resolving = auth && user === undefined && !waited
+  const screen = resolving ? (
+    <div className="session-loading" role="status" aria-live="polite">
+      <span className="session-spinner" aria-hidden="true" />
+      <p>Loading…</p>
+    </div>
+  ) : user ? (
+    <HomeScreen />
+  ) : (
+    <AuthScreen />
+  )
 
   return (
     <>

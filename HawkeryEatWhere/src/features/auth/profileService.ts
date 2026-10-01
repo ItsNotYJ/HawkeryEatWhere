@@ -13,13 +13,15 @@ function profileRef(user: User) {
 }
 
 // Create a profile once. A later sign in must not replace a name chosen by the user.
-export async function ensureUserProfile(user: User): Promise<void> {
+// Seed with the chosen display name when supplied, otherwise fall back to the email.
+export async function ensureUserProfile(user: User, chosenDisplayName?: string): Promise<void> {
   if (!user.email) throw new Error('An email address is required to create a profile.')
 
+  const displayName = chosenDisplayName?.trim() || user.email
   const ref = profileRef(user)
   await runTransaction(ref.firestore, async (transaction) => {
     if ((await transaction.get(ref)).exists()) return
-    transaction.set(ref, { displayName: user.email, createdAt: serverTimestamp() })
+    transaction.set(ref, { displayName, createdAt: serverTimestamp() })
   })
 }
 
@@ -32,8 +34,8 @@ export async function getUserProfile(user: User): Promise<UserProfile | null> {
 // Only the display name may change. Firestore Rules repeat this validation.
 export async function updateDisplayName(user: User, name: string): Promise<void> {
   const displayName = name.trim()
-  if (!displayName || displayName.length > 80) {
-    throw new Error('Display name must contain 1 to 80 characters.')
+  if (!displayName || displayName.length > 50) {
+    throw new Error('Display name must contain 1 to 50 characters.')
   }
   await updateDoc(profileRef(user), { displayName })
 }

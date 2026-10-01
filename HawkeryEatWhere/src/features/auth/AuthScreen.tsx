@@ -41,6 +41,8 @@ function getAuthErrorMessage(error: unknown): string {
 function AuthScreen() {
   const [mode, setMode] = useState<AuthMode>('sign-in')
   const [email, setEmail] = useState('')
+  const [displayName, setDisplayName] = useState('')
+  const [displayNameError, setDisplayNameError] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [pending, setPending] = useState(false)
@@ -56,6 +58,8 @@ function AuthScreen() {
   // Just an initializer to start the app with empty text boxes
   function selectMode(nextMode: AuthMode) {
     setMode(nextMode)
+    setDisplayName('')
+    setDisplayNameError('')
     setPassword('')
     setConfirmPassword('')
     setErrorMessage('')
@@ -67,6 +71,13 @@ function AuthScreen() {
     event.preventDefault()
     setErrorMessage('')
     setSuccessMessage('')
+    setDisplayNameError('')
+
+    const trimmedDisplayName = displayName.trim()
+    if (mode === 'register' && (trimmedDisplayName.length < 1 || trimmedDisplayName.length > 50)) {
+      setDisplayNameError('Enter a display name of 1 to 50 characters.')
+      return
+    }
 
     if (mode === 'register' && password !== confirmPassword) {
       setErrorMessage('Passwords do not match.')
@@ -76,12 +87,13 @@ function AuthScreen() {
     setPending(true)
     try {
       if (mode === 'register') {
-        await createAccountWithEmail(email, password)
+        await createAccountWithEmail(email, password, trimmedDisplayName)
         setSuccessMessage('Your account is ready.')
       } else {
         await signInWithEmail(email, password)
         setSuccessMessage('You are signed in.')
       }
+      setDisplayName('')
       setPassword('')
       setConfirmPassword('')
     } catch (error) {
@@ -193,6 +205,28 @@ function AuthScreen() {
                   onChange={(event) => setEmail(event.target.value)}
                   disabled={pending}
                 />
+
+                {mode === 'register' && (
+                  <>
+                    <label htmlFor="display-name">Display name</label>
+                    <input
+                      id="display-name"
+                      name="display-name"
+                      type="text"
+                      autoComplete="nickname"
+                      required
+                      maxLength={50}
+                      value={displayName}
+                      onChange={(event) => setDisplayName(event.target.value)}
+                      disabled={pending}
+                      aria-invalid={displayNameError ? true : undefined}
+                      aria-describedby={displayNameError ? 'display-name-error' : undefined}
+                    />
+                    {displayNameError && (
+                      <p id="display-name-error" className="auth-message auth-error" role="alert">{displayNameError}</p>
+                    )}
+                  </>
+                )}
 
                 <label htmlFor="password">Password</label>
                 <input
