@@ -1,0 +1,45 @@
+HawkeryEatWhere/.env.local
+HawkeryEatWhere/AGENTS.md
+HawkeryEatWhere/memory/implementation.md
+HawkeryEatWhere/.tmp_pdf/*
+HawkeryEatWhere/.tmp_srs.txt
+HawkeryEatWhere/.kiro/*
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+HawkeryEatWhere/node_modules/
+HawkeryEatWhere/dist
+HawkeryEatWhere/dist-ssr
+HawkeryEatWhere/*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Firebase Functions build output
+HawkeryEatWhere/functions/lib
+HawkeryEatWhere/functions/node_modules
+
+# Firebase deploy cache
+HawkeryEatWhere/.firebase/
+
+# Test coverage
+HawkeryEatWhere/coverage/
+
+# Stray compiled JS in TS source tree (src is noEmit)
+HawkeryEatWhere/src/**/*.js
+HawkeryEatWhere/src/**/*.js.map
