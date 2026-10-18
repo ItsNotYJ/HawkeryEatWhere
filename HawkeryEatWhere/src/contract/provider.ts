@@ -9,5 +9,5 @@ import { stubOperations } from './stubs/stubs'
 import { callableOperations } from './callable'
 
 export function getOperations(): CrossFeatureOperations {
-  return import.meta.env.VITE_USE_REAL_FUNCTIONS ? callableOperations : stubOperations
+  return ['true', '1'].includes(import.meta.env.VITE_USE_REAL_FUNCTIONS) ? callableOperations : stubOperations
 }
