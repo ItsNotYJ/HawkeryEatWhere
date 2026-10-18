@@ -38,20 +38,20 @@ function HomeScreen() {
   const screen = {
     Home: <h1 className="home-title">Home</h1>,
     Search: <SearchScreen />,
-    'Scan QR': <QRPaymentScreen />,
+    'Scan QR': <QRPaymentScreen onBack={() => setActivePage('Home')} />,
     Rewards: <RewardsScreen />,
     Trails: <TrailsScreen />,
   }[activePage]
 
   return (
-    <main className="home-screen">
+    <main className={`home-screen${activePage === 'Scan QR' ? ' home-screen-scanner' : ''}`}>
       {/* Changing this key replays the page entrance transition. */}
       <section key={activePage} className="home-page" aria-live="polite">
         {screen}
       </section>
       
       {/* Navbar buttons update activePage and expose the selected destination. */}
-      <nav className="home-nav" aria-label="Main navigation">
+      {activePage !== 'Scan QR' && <nav className="home-nav" aria-label="Main navigation">
         {pages.map((page) => (
           <button
             key={page.label}
@@ -64,7 +64,7 @@ function HomeScreen() {
             <span>{page.label}</span>
           </button>
         ))}
-      </nav>
+      </nav>}
     </main>
   )
 }
