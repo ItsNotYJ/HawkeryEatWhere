@@ -21,6 +21,12 @@ service cloud.firestore {
         && request.resource.data.displayName.size() >= 1
         && request.resource.data.displayName.size() <= 50;
 
+      match /wallet/cdc { allow get: if owns(userId); }
+      match /walletEvents/{eventId} { allow read: if owns(userId); }
+      match /transactions/{transactionId} { allow read: if owns(userId); }
+      match /receipts/{receiptId} { allow read: if owns(userId); }
+      match /vouchers/{voucherId} { allow get: if owns(userId); }
+
       match /favourites/{centreId} {
         // Favourites belong to the same user as the parent profile.
         allow read, create, delete: if owns(userId);
