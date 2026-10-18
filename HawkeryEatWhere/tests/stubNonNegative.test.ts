@@ -42,8 +42,9 @@ const overdrawPurchaseArb = fc
       seed: { generalCents: general, supermarketCents: supermarket },
       payload: {
         merchantId: 'm1',
+    transactionLimitCents: 9_999_999,
         amountCents: generalCents + supermarketCents,
-        allocation: { generalCents, supermarketCents },
+        allocation: { generalCents, supermarketCents, voucherCents: 0, otherCents: 0, cashCents: 0 },
       },
     }
   })

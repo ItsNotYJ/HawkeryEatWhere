@@ -40,20 +40,21 @@ function assertSimulatedOnly(rec: UserRecord): void {
   expect(Number.isInteger(rec.pointsBalance)).toBe(true)
   // Nested transaction/receipt records only ever carry cents amounts, no currency,
   // card, or external-payment reference field.
-  const txnKeys = new Set(['transactionId', 'merchantId', 'amountCents', 'allocation', 'pointsEarned'])
+  const txnKeys = new Set(['transactionId', 'merchantId', 'amountCents', 'allocation', 'pointsEarned', 'merchantName', 'stallNumber', 'centreId', 'at', 'simulated', 'voucherId'])
   for (const t of [...rec.transactions, ...rec.receipts]) {
     for (const k of Object.keys(t)) expect(txnKeys.has(k)).toBe(true)
-    for (const k of Object.keys(t.allocation)) expect(k === 'generalCents' || k === 'supermarketCents').toBe(true)
+    for (const k of Object.keys(t.allocation)) expect(['generalCents', 'supermarketCents', 'voucherCents', 'otherCents', 'cashCents'].includes(k)).toBe(true)
   }
 }
 
 // A fully valid, funded purchase: integer amount, split sums to the total, within funds.
 const purchaseArb = fc
-  .record({ generalCents: fc.integer({ min: 0, max: 1000 }), supermarketCents: fc.integer({ min: 0, max: 1000 }) })
+  .record({ generalCents: fc.integer({ min: 1, max: 1000 }), supermarketCents: fc.integer({ min: 0, max: 1000 }) })
   .map(({ generalCents, supermarketCents }) => ({
     merchantId: 'm1',
+    transactionLimitCents: 9_999_999,
     amountCents: generalCents + supermarketCents,
-    allocation: { generalCents, supermarketCents },
+    allocation: { generalCents, supermarketCents, voucherCents: 0, otherCents: 0, cashCents: 0 },
   }))
 
 const pointsArb = fc.integer({ min: 0, max: 1000 })

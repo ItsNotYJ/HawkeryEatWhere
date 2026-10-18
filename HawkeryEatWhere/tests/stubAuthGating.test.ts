@@ -32,7 +32,7 @@ const operations: ReadonlyArray<readonly [string, Invoke]> = [
     (ops) =>
       ops.commitSimulatedPurchase({
         requestId: 'req',
-        payload: { merchantId: 'm1', amountCents: 100, allocation: { generalCents: 100, supermarketCents: 0 } },
+        payload: { merchantId: 'm1', amountCents: 100, allocation: { generalCents: 100, supermarketCents: 0, voucherCents: 0, otherCents: 0, cashCents: 0 } },
       }),
   ],
   ['awardPoints', (ops) => ops.awardPoints({ requestId: 'req', payload: { points: 10, reason: 't' } })],

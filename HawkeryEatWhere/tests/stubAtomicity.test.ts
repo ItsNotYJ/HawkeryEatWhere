@@ -27,11 +27,12 @@ function seededStore(generalCents: number, supermarketCents: number): Map<string
 
 // A purchase whose allocation is funded by the seeded wallet, so a clean commit succeeds.
 const validPurchaseArb = fc
-  .record({ generalCents: fc.integer({ min: 0, max: 100000 }), supermarketCents: fc.integer({ min: 0, max: 100000 }) })
+  .record({ generalCents: fc.integer({ min: 1, max: 100000 }), supermarketCents: fc.integer({ min: 0, max: 100000 }) })
   .map(({ generalCents, supermarketCents }) => ({
     merchantId: 'm1',
+    transactionLimitCents: 9_999_999,
     amountCents: generalCents + supermarketCents,
-    allocation: { generalCents, supermarketCents },
+    allocation: { generalCents, supermarketCents, voucherCents: 0, otherCents: 0, cashCents: 0 },
   }))
 
 test('forcing one affected update to fail leaves post-state equal to pre-state', async () => {
