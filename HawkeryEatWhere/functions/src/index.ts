@@ -11,16 +11,14 @@ import { onCall, HttpsError, type CallableRequest } from 'firebase-functions/v2/
 import type {
   AdvanceProgressPayload,
   AdvanceProgressResult,
-  AwardPointsPayload,
   CommitInput,
-  DeductPointsPayload,
   OperationResult,
-  PointsResult,
   PurchasePayload,
   PurchaseResult,
-  RedeemRewardPayload,
-  RedeemRewardResult,
 } from '../../src/contract/featureInterfaces'
+
+// Hawker Points and reward redemption are implemented by the Rewards feature.
+export { awardPoints, deductPoints, redeemReward } from './rewards'
 
 // ponytail: single not-implemented thrower, one guard shared by all five callables
 // instead of five copies. The 'unimplemented' HttpsError is the typed not-implemented
@@ -35,21 +33,6 @@ function notImplemented(name: string): never {
 export const commitSimulatedPurchase = onCall(
   (_req: CallableRequest<CommitInput<PurchasePayload>>): OperationResult<PurchaseResult> =>
     notImplemented('commitSimulatedPurchase'),
-)
-
-export const awardPoints = onCall(
-  (_req: CallableRequest<CommitInput<AwardPointsPayload>>): OperationResult<PointsResult> =>
-    notImplemented('awardPoints'),
-)
-
-export const deductPoints = onCall(
-  (_req: CallableRequest<CommitInput<DeductPointsPayload>>): OperationResult<PointsResult> =>
-    notImplemented('deductPoints'),
-)
-
-export const redeemReward = onCall(
-  (_req: CallableRequest<CommitInput<RedeemRewardPayload>>): OperationResult<RedeemRewardResult> =>
-    notImplemented('redeemReward'),
 )
 
 export const advanceChallengeTrailProgress = onCall(
