@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test:firestore": "firebase emulators:exec --project demo-hawkeryeatwhere --only auth,firestore,functions \"vitest run tests/firestore.test.ts tests/functionsContract.test.ts\"",
+    "test:firestore": "firebase emulators:exec --project demo-hawkeryeatwhere --only auth,firestore,functions \"vitest run tests/firestore.test.ts tests/functionsContract.test.ts tests/rewardsFunctions.test.ts\"",
     "test:datasets": "vitest run tests/dataGovSg.test.ts",
     "test:app": "vitest run tests/appSessionGating.test.ts",
     "test": "vitest run tests/contractProvider.test.ts tests/stubAtomicity.test.ts tests/stubAuthGating.test.ts tests/stubIdempotency.test.ts tests/stubNonNegative.test.ts tests/stubSelfCheck.test.ts tests/stubSimulatedOnly.test.ts tests/dataGovSg.test.ts tests/simulatedValue.test.ts tests/appSessionGating.test.ts tests/contrastBaseline.test.ts tests/rewardsStore.test.ts",
