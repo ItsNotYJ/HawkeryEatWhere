@@ -1,0 +1,586 @@
+/* Search screen three band layout. Colours, type, and spacing come from global tokens. */
+
+/* The screen fills the space above the bottom navigation. The control area and the
+   results area scroll inside it, so the map stays visible while the list moves. */
+.search-screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: calc(100svh - 92px);
+  min-height: 0;
+  padding-top: var(--space-2);
+  overflow: hidden;
+  background: var(--color-cream);
+  color: var(--color-ink);
+}
+
+/* The controls carry the search box, the location panel, the saved centres, and the
+   filters, so they get the larger share. They scroll inside that bound, so an open panel
+   cannot push the map and the list off screen. */
+.search-top-band {
+  display: flex;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 62%;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-clay);
+  background: var(--color-cream);
+}
+
+/* Top band, search, saved centres, and filters. */
+.search-top {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-4);
+}
+
+.search-label {
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Wraps the search box so the suggestion list can sit right under it. The raised index
+   keeps the list above the map band, which isolates its own layers at index 0. */
+.search-combo {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.search-suggestions {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: 0;
+  left: 0;
+  z-index: 2;
+  max-height: 260px;
+  padding: var(--space-1) 0;
+  margin: 0;
+  border: 1px solid var(--color-clay);
+  border-radius: 10px;
+  background: var(--color-paper);
+  box-shadow: 0 6px 20px rgb(41 37 31 / 16%);
+  overflow-y: auto;
+  list-style: none;
+}
+
+.search-suggestion-option {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  font-size: 15px;
+}
+
+.search-suggestion-option.is-active,
+.search-suggestion-option:hover {
+  background: var(--color-cream);
+}
+
+.search-suggestion-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-suggestion-meta {
+  flex: 0 0 auto;
+  color: var(--color-ink);
+  font-size: 13px;
+}
+
+.search-title,
+.search-subtitle {
+  margin: 0;
+  font-family: var(--font-display);
+  color: var(--color-ink);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.search-title {
+  font-size: clamp(20px, 5vw, 26px);
+}
+
+.search-subtitle {
+  font-size: 16px;
+}
+
+.search-input {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-clay);
+  border-radius: 10px;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-size: 16px;
+}
+
+.search-location {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.search-disclosure {
+  border: 1px solid var(--color-clay);
+  border-radius: 10px;
+  background: var(--color-paper);
+}
+
+/* The summary is the control, so it takes a full touch target. */
+.search-disclosure > summary {
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-ink);
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.search-disclosure > *:not(summary) {
+  margin: 0 var(--space-3) var(--space-3);
+}
+
+.search-manual,
+.search-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.search-checkbox {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.search-checkbox input {
+  width: 24px;
+  height: 24px;
+}
+
+.search-button {
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: 10px;
+  background: var(--color-chilli);
+  color: var(--color-paper);
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.search-button-quiet {
+  border: 1px solid var(--color-pandan);
+  background: var(--color-paper);
+  color: var(--color-pandan);
+}
+
+.search-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.search-note,
+.search-status {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.search-error {
+  margin: 0;
+  color: var(--color-chilli);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+/* Empty and error states centre their message and action inside the results surface. */
+.search-status-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-8) var(--space-4);
+  text-align: center;
+}
+
+/* Saved centres. The strip keeps a bounded height so the map and list stay visible. */
+.favourites {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-4) 0;
+}
+
+.favourites-list {
+  display: flex;
+  max-height: 88px;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0;
+  margin: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.favourite-item {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-clay);
+  border-radius: 10px;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  cursor: pointer;
+  font-size: 15px;
+  text-align: left;
+}
+
+.favourite-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.favourite-status {
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.search-controls {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-4) 0;
+}
+
+.search-controls .search-disclosure {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.search-suggestion {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) 0;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.search-suggestion p {
+  margin: 0;
+}
+
+.search-suggestion-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Middle band, the compact map. Thirty percent of the screen height, inside the 28 to 38
+   percent range the requirements allow. The floor is low enough that a short window stays
+   inside that range instead of pushing the map over a third of the height.
+   The band also isolates Leaflet, whose own layers use z-index values up to 800. Without
+   this, those layers paint over the modal dialogs that open above the results. */
+.search-map-band {
+  position: relative;
+  z-index: 0;
+  flex: 0 0 auto;
+  height: clamp(120px, 30svh, 300px);
+  padding: 0;
+  background: var(--color-clay);
+}
+
+.search-map-band > .search-note {
+  padding: var(--space-4);
+}
+
+/* Placeholder shown before a search location is set. It keeps the band in the layout,
+   while the instructions and the action live in the empty state below. */
+.search-map-placeholder {
+  display: grid;
+  place-items: center;
+}
+
+.search-map-placeholder-icon {
+  width: 32px;
+  height: 32px;
+  color: var(--color-pandan);
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+/* Empty state before a search location is set. */
+.search-empty {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+}
+
+.search-empty-icon {
+  width: 40px;
+  height: 40px;
+  color: var(--color-pandan);
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.search-empty-title {
+  margin: 0;
+  color: var(--color-ink);
+  font-family: var(--font-display);
+  font-size: clamp(18px, 4.5vw, 22px);
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.search-empty .search-note {
+  max-width: 34ch;
+}
+
+/* One bounded surface holds the controls, the map, and the results, so the screen reads
+   as a single piece. The list inside it scrolls on its own. */
+.search-surface {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+  margin: var(--space-2) var(--space-4) var(--space-4);
+  border: 1px solid var(--color-clay);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--color-paper);
+}
+
+.search-map {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: var(--color-clay);
+}
+
+.search-map-status {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  left: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-clay);
+  border-radius: 10px;
+  background: var(--color-paper);
+}
+
+/* The results scroll on their own while the map stays visible, as the requirements ask.
+   One row is the floor, which leaves the control area roomy on short screens. */
+.search-bottom {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 88px;
+  flex-direction: column;
+  border-top: 1px solid var(--color-clay);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.search-list {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.search-list-item {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-clay);
+}
+
+.search-list-item:last-child {
+  border-bottom: 0;
+}
+
+.centre-row {
+  display: grid;
+  flex: 1 1 auto;
+  min-height: 56px;
+  align-content: center;
+  grid-template-columns: 1fr auto;
+  gap: 0 var(--space-2);
+  padding: var(--space-1) 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.centre-row-name {
+  grid-column: 1;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.centre-row-status {
+  grid-column: 2;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+}
+
+.centre-row-distance {
+  grid-column: 1;
+  color: var(--color-ink);
+  font-size: 13px;
+}
+
+/* Selection is shown by a bar, a surface change, and aria-current, not by colour alone. */
+.centre-row.is-selected {
+  padding-left: var(--space-2);
+  border-radius: 8px;
+  background: var(--color-cream);
+  box-shadow: inset 3px 0 0 var(--color-pandan);
+}
+
+.centre-row-details {
+  flex: 0 0 auto;
+  min-width: 72px;
+  min-height: 56px;
+  padding: var(--space-2);
+  border: 1px solid var(--color-pandan);
+  border-radius: 10px;
+  background: var(--color-paper);
+  color: var(--color-pandan);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Closed centre warning. */
+.closed-warning {
+  display: flex;
+  max-width: 640px;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-inline: auto;
+}
+
+.closed-warning-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.closed-warning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Availability is never colour only: the icon and the word both carry the status.
+   The unknown state uses amber, dark enough to keep the label readable on cream. */
+.availability-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.availability-icon {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.2;
+}
+
+.availability-open {
+  color: var(--color-pandan);
+}
+
+.availability-closingSoon {
+  color: var(--color-chilli);
+}
+
+.availability-closed {
+  color: var(--color-chilli);
+}
+
+.availability-unavailable {
+  color: var(--color-amber);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-screen *,
+  .search-screen *::before,
+  .search-screen *::after {
+    transition: none;
+    animation: none;
+  }
+}

@@ -1,9 +1,11 @@
 HawkeryEatWhere/.env.local
-HawkeryEatWhere/AGENTS.md
-HawkeryEatWhere/memory/implementation.md
 HawkeryEatWhere/.tmp_pdf/*
 HawkeryEatWhere/.tmp_srs.txt
-HawkeryEatWhere/.kiro/*
+.kiro/*
+# Working plans, kept out of the repository. The specification documents at the repo
+# root, AGENTS.md, implementation.md, and the three phase documents, are tracked.
+development-plan.md
+development-plan.zh.md
 
 # Logs
 logs

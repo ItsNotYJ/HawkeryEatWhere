@@ -1,50 +1,24 @@
+// The record shapes are shared with the browser, so they live in one place.
+// This adapter, the endpoint, and the client parser then read one definition.
+import type {
+  CentreRecord,
+  ClosurePeriod,
+  ClosureRecord,
+  Dataset,
+  DatasetSource,
+} from '../src/lib/centreData/models.ts'
+
+export type {
+  CentreRecord,
+  ClosurePeriod,
+  ClosureRecord,
+  Dataset,
+  DatasetSource,
+} from '../src/lib/centreData/models.ts'
+
 const CENTRES_ID = 'd_4a086da0a5553be1d89383cd90d07ecd'
 const CLOSURES_ID = 'd_bda4baa634dd1cc7a6c7cad5f19e2d68'
 const METADATA_BASE = 'https://api-production.data.gov.sg/v2/public/api/datasets'
-
-// Keep the publisher update time separate from the time this server fetched the data.
-export type DatasetSource = {
-  datasetId: string
-  url: string
-  lastUpdatedAt: string
-  fetchedAt: string
-}
-
-export type Dataset<T> = { records: T[]; source: DatasetSource }
-
-// Optional source fields stay null so callers can show available centre details.
-// The centre type is the broad category of the NEA dataset, not a detailed venue type.
-export type CentreRecord = {
-  id: string
-  name: string
-  address: string | null
-  postalCode: string | null
-  latitude: number
-  longitude: number
-  centreType: 'hawker centre'
-  stallCount: number | null
-  status: string | null
-  photoUrl: string | null
-}
-
-// A missing date means the publisher has not confirmed that end of the period.
-// Period IDs identify rows in the current dataset response and are not stored in Firestore.
-export type ClosurePeriod = {
-  id: string
-  startDate: string | null
-  endDate: string | null
-  reason: 'cleaning' | 'otherWorks'
-  remarks: string | null
-}
-
-// Unconfirmed dates include publisher placeholders and periods with only one known date.
-export type ClosureRecord = {
-  name: string
-  address: string
-  postalCode: string | null
-  periods: ClosurePeriod[]
-  hasUnconfirmedDates: boolean
-}
 
 // Callers can distinguish service outages, rate limits and invalid publisher data.
 export class DataGovSgError extends Error {

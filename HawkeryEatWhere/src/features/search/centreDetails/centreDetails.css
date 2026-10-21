@@ -1,0 +1,92 @@
+/* The overlay sits above Leaflet layers, which use z-index values up to 800 inside the
+   map band. The screen does not scroll, so absolute positioning keeps the dialog over the
+   results and inside the app area. */
+.search-overlay {
+  position: absolute;
+  z-index: 30;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: var(--color-scrim);
+}
+
+/* The dialog surface itself. It scrolls inside the available height. */
+.modal-panel {
+  width: min(100%, 460px);
+  max-height: 100%;
+  padding: var(--space-4);
+  border-radius: 16px;
+  background: var(--color-cream);
+  box-shadow: 0 10px 32px rgb(41 37 31 / 28%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.centre-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.centre-details-photo {
+  width: 100%;
+  max-height: 200px;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--color-clay);
+}
+
+.centre-details-list {
+  display: grid;
+  grid-template-columns: minmax(96px, auto) 1fr;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+.centre-details-list dt {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.centre-details-list dd {
+  margin: 0;
+  color: var(--color-ink);
+}
+
+.centre-details-periods {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-left: var(--space-6);
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+.centre-details-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* The word in the label carries the status. Colour only reinforces it.
+   The availability colour classes themselves live in search.css, which Search owns.
+   The pill keeps the paper background, because amber on clay falls below 4.5:1. */
+.availability {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: flex-start;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-clay);
+  border-radius: 999px;
+  margin: 0;
+  background: var(--color-paper);
+  font-size: 15px;
+  font-weight: 600;
+}

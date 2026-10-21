@@ -14,11 +14,34 @@ Copy the Web app configuration into `.env.local`. Vite reads `VITE_` variables a
 ## Useful commands
 
 ```sh
-npm run dev     # Start local development server
-npm run lint    # Check source with Oxlint
-npm run build   # Type-check and create production build
-npm run preview # Serve the production build locally
+npm run dev        # Start local development server
+npm run lint       # Check source with Oxlint
+npm run build      # Type-check and create production build
+npm run preview    # Serve the production build locally
+npm run test       # In process test suite, no emulator needed
+npm run test:search # Search feature tests only
+npm run test:datasets
+npm run test:firestore
 ```
+
+Component tests use `@testing-library/react` and select the DOM per file with a `// @vitest-environment happy-dom` docblock, so the repository keeps no Vitest config file.
+
+## Search environment
+
+The Search feature reads these values. Restart the dev server after changing any of them.
+
+| Name | Where | Purpose |
+| --- | --- | --- |
+| `VITE_USE_REAL_CENTRE_DATA` | `.env.local` | Set to the string `true` to read centres through the Centre Data Endpoint instead of the stub. Anything else, including `false`, keeps the in-repo stub |
+| `VITE_MAPTILER_KEY` | `.env.local`, restricted to authorised origins | MapTiler Cloud tiles. Without a key the screen reports the base map unavailable and the centre list still works |
+| `VITE_EXTERNAL_MAP_URL` | `.env.local`, optional | Prefix of the external map service directions URL, up to the destination parameter. Defaults to Google Maps directions |
+| `DATA_GOV_SG_API_KEY` | Vercel server environment only | Read by the adapter on the server and sent as `x-api-key`. Never put it in a `VITE_` variable |
+
+The Centre Data Endpoint lives in `api/`. Vercel serves it in a deployment. Vite does not serve that folder on its own, so `vite.config.ts` registers a development middleware at the same route, and only when `VITE_USE_REAL_CENTRE_DATA` is the string `true`. With the flag on, local work reads live data.gov.sg records. With it off, the screen uses the in-repo stub and needs no network. `tests/centreDataEndpoint.test.ts` covers the handler in process with an injected fetcher.
+
+The development middleware holds its response for ten minutes, so a page reload does not poll data.gov.sg again. A failed read is never cached, which matches the deployed function.
+
+Set the Vercel project root directory to `HawkeryEatWhere/`. `vercel.json` sets the function duration, and the file name `api/centre-data.ts` sets the `/api/centre-data` route.
 
 ## Firestore data and testing
 
@@ -67,7 +90,12 @@ The dataset test uses mocked responses and does not call data.gov.sg. Live API c
 
 - `src/App.tsx` — app composition entry.
 - `src/features/auth/` — sign-in/account creation screen, auth methods, feature styles, and auth imagery.
+- `src/features/search/` — the three band Search screen, its bands, its pure logic in `logic/`, and the shared Centre Details Screen in `centreDetails/`.
+- `src/lib/centreData/` — the shared Centre Data Access Module. `models.ts` holds the record types, `http.ts` reads the endpoint, `stub.ts` is the local stand in, and `provider.ts` chooses between them.
 - `src/lib/firebase.ts` — shared Firebase app and Authentication instance.
 - `src/lib/firestore.ts` — Firestore instance, loaded only by features that use it.
+- `src/lib/dates.ts` — ISO calendar date helpers used by the closure rules and the stub.
 - `src/styles/global.css` — Tailwind entry point, design tokens, and global defaults.
+- `server/dataGovSg.ts` — data.gov.sg adapter, server only. It re-exports the shared record types from `src/lib/centreData/models.ts`.
+- `api/` — the Vercel Centre Data Endpoint. Not served by the Vite dev server.
 - `vite.config.ts` — React and Tailwind Vite plugins.
