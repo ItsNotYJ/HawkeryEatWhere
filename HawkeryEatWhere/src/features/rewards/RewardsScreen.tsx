@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import SimulatedValue from '../../components/SimulatedValue'
 import {
   BADGES,
@@ -18,11 +19,11 @@ import {
 } from './rewardsStore'
 import './rewards.css'
 
-// Rewards feature screen. Three sections map to the reward use cases:
-//   Rewards  -> Browse Rewards (UC-32) + View Reward Details (UC-26) + Redeem (UC-33)
-//   Wallet   -> Manage Reward Wallet (UC-28)
-//   Points   -> View Hawker Points (UC-27) + View Badges and Streaks (UC-29)
-// All values are simulated. Redemption commits through the Cross-Feature Contract.
+// Rewards feature screen. Three sections map to the reward use cases.
+// Rewards covers Browse Rewards (UC-32), View Reward Details (UC-26) and Redeem (UC-33).
+// Wallet covers Manage Reward Wallet (UC-28).
+// Points covers View Hawker Points (UC-27) and View Badges and Streaks (UC-29).
+// All values are simulated. Redemption commits through the Cross Feature Contract.
 
 type Section = 'Rewards' | 'Wallet' | 'Points'
 const SECTIONS: readonly Section[] = ['Rewards', 'Wallet', 'Points']
@@ -94,7 +95,7 @@ function RewardsScreen() {
   )
 }
 
-// --- Browse Rewards (UC-32), with the detail + redeem sheet (UC-26, UC-33) ---
+// Browse Rewards (UC-32), with the detail and redeem sheet (UC-26, UC-33).
 
 function BrowseRewards() {
   const model = useSyncExternalStore(subscribe, getModel)
@@ -160,7 +161,7 @@ function BrowseRewards() {
   )
 }
 
-// Reward detail + redemption confirmation (UC-26 -> UC-33).
+// Reward detail and redemption confirmation (UC-26 then UC-33).
 function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void }) {
   const model = useSyncExternalStore(subscribe, getModel)
   const [busy, setBusy] = useState(false)
@@ -176,7 +177,9 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
     setBusy(false)
   }
 
-  return (
+  // Rendered through a portal to document.body, so the sheet escapes the animated
+  // page wrapper stacking context and overlays the bottom navbar instead of sitting under it.
+  return createPortal(
     <div className="rewards-sheet-backdrop" role="presentation" onClick={onClose}>
       <div
         className="rewards-sheet"
@@ -190,7 +193,7 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
         </button>
 
         {result?.ok ? (
-          // Redemption success (UC-33 post-condition).
+          // Redemption success, the UC-33 post condition.
           <div className="rewards-success">
             <p className="rewards-success-emoji" aria-hidden="true">🎉</p>
             <h2 id="reward-sheet-title">Reward redeemed</h2>
@@ -262,11 +265,12 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
-// --- Manage Reward Wallet (UC-28) ---
+// Manage Reward Wallet (UC-28).
 
 const WALLET_FILTERS: readonly ('all' | VoucherStatus)[] = ['all', 'available', 'used', 'expired']
 
@@ -332,7 +336,7 @@ function WalletView() {
   )
 }
 
-// --- View Hawker Points (UC-27) + View Badges and Streaks (UC-29) ---
+// View Hawker Points (UC-27) and View Badges and Streaks (UC-29).
 
 function PointsView() {
   const model = useSyncExternalStore(subscribe, getModel)
