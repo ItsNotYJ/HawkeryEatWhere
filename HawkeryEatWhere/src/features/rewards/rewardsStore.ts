@@ -1,16 +1,15 @@
 // src/features/rewards/rewardsStore.ts
-// Session-scoped view model for the Rewards feature, wired to the Cross-Feature
-// Contract (src/contract). The contract is the trusted committer: redemptions go
-// through redeemReward so Hawker Points are deducted and a voucher is issued in one
-// atomic, idempotent operation (UC-33). This store holds only the display state the
-// contract exposes no read for (balance, wallet, points history) and survives the
-// screen remounting when the user switches tabs.
+// Session scoped view model for the Rewards feature, wired to the Cross Feature
+// Contract in src/contract. The contract is the trusted committer. Redemptions go
+// through redeemReward, so Hawker Points are deducted and a voucher is issued in one
+// atomic, idempotent operation (UC-33). This store only holds display state that the
+// contract has no read operation for, namely the balance, the wallet and the points
+// history, and it survives the screen remounting when the user switches tabs.
 //
-// All values are simulated. The stub implementation (VITE_USE_REAL_FUNCTIONS unset)
-// enforces the same guards as the real Functions, so behaviour matches before the
-// swap. An unauthenticated environment (no Firebase project configured, or signed
-// out) surfaces as 'guest' mode: the catalogue stays browsable and redemption is
-// disabled, which matches every reward use case requiring an authenticated session.
+// All values are simulated. The stub implementation, used when VITE_USE_REAL_FUNCTIONS
+// is unset, enforces the same guards as the real Functions. An unauthenticated session
+// or an unavailable service surfaces as guest mode. The catalogue stays browsable and
+// redemption is disabled, which matches every reward use case requiring a session.
 
 import { getOperations } from '../../contract/provider'
 import {
@@ -36,9 +35,15 @@ export type RedeemOutcome =
   | { ok: true; voucher: WalletVoucher }
   | { ok: false; reason: 'guest' | 'conflict' | 'validation' | 'unauthenticated' | 'internal' | 'missing_request_id' }
 
-// Fixed request id for the one-time dev seed credit, so remounts and replays never
-// double-credit (the contract is idempotent per request id).
+// Fixed request id for the one time demo credit in stub mode, so remounts and replays
+// never credit twice. The contract is idempotent per request id.
 const SEED_REQUEST_ID = 'rewards-seed-v1'
+
+function newRequestId(prefix: string): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2)}`
+}
 
 const now = Date.now()
 
@@ -50,7 +55,7 @@ let model: RewardsModel = {
   notice: null,
 }
 
-// --- External store plumbing (consumed by useSyncExternalStore) ---
+// External store plumbing, consumed by useSyncExternalStore.
 
 const listeners = new Set<() => void>()
 
@@ -68,20 +73,26 @@ function set(next: Partial<RewardsModel>): void {
   listeners.forEach((l) => l())
 }
 
-// --- Initialisation ---
+// Initialisation.
 
 let initStarted = false
 
-// Seeds the simulated points balance through the contract exactly once per app
-// session, then reflects the committed balance. Called from the screen on mount.
+// Loads the points balance once per app session. Called from the screen on mount.
+// In stub mode the in memory store starts every user at zero, so a fixed demo credit
+// is committed through the contract to make the catalogue redeemable during testing.
+// With the real Functions the frontend never awards points. It only reads the
+// committed balance.
 export async function initRewards(): Promise<void> {
   if (initStarted) return
   initStarted = true
 
-  const res = await getOperations().awardPoints({
-    requestId: SEED_REQUEST_ID,
-    payload: { points: SEED_POINTS, reason: 'Welcome bonus' },
-  })
+  const ops = getOperations()
+  // ponytail: the contract has no read operation, so the balance is read by awarding
+  // zero points under a fresh request id, which changes no record. Upgrade trigger,
+  // replace with a getPointsBalance read once the contract adds one.
+  const res = import.meta.env.VITE_USE_REAL_FUNCTIONS
+    ? await ops.awardPoints({ requestId: newRequestId('balance'), payload: { points: 0, reason: 'Balance read' } })
+    : await ops.awardPoints({ requestId: SEED_REQUEST_ID, payload: { points: SEED_POINTS, reason: 'Simulated demo credit' } })
 
   if (res.ok) {
     set({ mode: 'live', pointsBalance: res.result.pointsBalance, notice: null })
@@ -97,7 +108,7 @@ export async function initRewards(): Promise<void> {
     return
   }
 
-  // Service error: keep the preview browsable but disable redemption.
+  // Service error. Keep the preview browsable but disable redemption.
   set({
     mode: 'guest',
     pointsBalance: SEED_POINTS,
@@ -105,18 +116,16 @@ export async function initRewards(): Promise<void> {
   })
 }
 
-// --- Redemption (UC-33) ---
+// Redemption (UC-33).
 
-// Commits a redemption through the contract and, on success, deducts points, adds
-// the issued voucher to the wallet and records the redemption in the history. On
-// any failure nothing changes, matching the contract's all-or-nothing guarantee.
+// Commits a redemption through the contract. On success it applies the committed
+// balance, adds the issued voucher to the wallet and records the redemption in the
+// history. Input is the selected reward. Returns the new voucher, or the contract
+// error kind. On any failure nothing changes, matching the all or nothing guarantee.
 export async function redeemReward(reward: Reward): Promise<RedeemOutcome> {
   if (model.mode !== 'live') return { ok: false, reason: 'guest' }
 
-  const requestId =
-    typeof crypto !== 'undefined' && 'randomUUID' in crypto
-      ? crypto.randomUUID()
-      : `redeem_${Date.now()}_${Math.random().toString(36).slice(2)}`
+  const requestId = newRequestId('redeem')
 
   const res = await getOperations().redeemReward({
     requestId,

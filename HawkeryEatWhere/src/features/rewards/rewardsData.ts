@@ -1,7 +1,7 @@
 // src/features/rewards/rewardsData.ts
 // Static, simulated reward data for the Rewards feature. All values are simulated
 // for this project (no real money, no official CDC value). The reward catalogue,
-// membership tiers, badges and dining streak are mock data; redemptions commit
+// membership tiers, badges and dining streak are mock data. Redemptions commit
 // through the Cross-Feature Contract (see rewardsStore.ts). Covers the display
 // data for Browse Rewards (UC-32), View Reward Details (UC-26), View Hawker Points
 // (UC-27), Manage Reward Wallet (UC-28) and View Badges and Streaks (UC-29).
@@ -53,7 +53,7 @@ export type Badge = {
 // load (rewardsStore.initRewards).
 export const SEED_POINTS = 1250
 
-// --- Reward catalogue (UC-32 / UC-26) ---
+// Reward catalogue (UC-32 and UC-26).
 
 export const CATALOGUE: readonly Reward[] = [
   {
@@ -132,7 +132,7 @@ export const CATEGORIES: readonly ('All' | RewardCategory)[] = [
   'Merch',
 ]
 
-// --- Membership tiers (UC-27) ---
+// Membership tiers (UC-27).
 
 export type Tier = { name: string; min: number }
 
@@ -170,7 +170,7 @@ export function tierFor(points: number): TierProgress {
   }
 }
 
-// --- Badges and streak (UC-29) ---
+// Badges and streak (UC-29).
 
 export const BADGES: readonly Badge[] = [
   { id: 'b_first_bite', name: 'First Bite', description: 'Completed your first simulated purchase.', emoji: '🍜', earned: true },
@@ -186,8 +186,8 @@ export const STREAK = {
   qualifyingAction: 'Dine at any hawker centre today to keep your streak going.',
 }
 
-// --- Seed points history (UC-27). Display-only simulated records; live redemptions
-// are appended by rewardsStore. ---
+// Seed points history (UC-27). Display only simulated records. Live redemptions
+// are appended by rewardsStore.
 
 const DAY = 86_400_000
 
@@ -199,8 +199,8 @@ export function seedHistory(now: number): PointsEntry[] {
   ]
 }
 
-// --- Seed reward wallet (UC-28). Two prior simulated vouchers so the wallet and its
-// status filter are demonstrable immediately. ---
+// Seed reward wallet (UC-28). Two prior simulated vouchers, so the wallet and its
+// status filter are demonstrable immediately.
 
 export function seedVouchers(now: number): WalletVoucher[] {
   return [
