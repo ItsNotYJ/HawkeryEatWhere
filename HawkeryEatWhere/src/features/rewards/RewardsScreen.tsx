@@ -13,6 +13,7 @@ import {
 import {
   getModel,
   initRewards,
+  retryRewards,
   redeemReward,
   subscribe,
   type RedeemOutcome,
@@ -58,7 +59,7 @@ function RewardsScreen() {
         <div>
           <p className="rewards-banner-label">Hawker Points</p>
           <p className="rewards-banner-value">
-            {model.mode === 'loading' ? '—' : formatPoints(model.pointsBalance)}
+            {model.mode === 'live' ? formatPoints(model.pointsBalance) : '—'}
             <span className="rewards-banner-unit"> pts</span>
           </p>
         </div>
@@ -66,9 +67,14 @@ function RewardsScreen() {
       </header>
 
       {model.notice && (
-        <p className="rewards-notice" role="status">
-          {model.notice}
-        </p>
+        <div className="rewards-notice" role="status">
+          <p>{model.notice}</p>
+          {model.canRetry && (
+            <button type="button" className="rewards-retry" onClick={() => void retryRewards()}>
+              Try again
+            </button>
+          )}
+        </div>
       )}
 
       {/* Section tabs. */}

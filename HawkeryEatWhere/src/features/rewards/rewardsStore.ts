@@ -12,6 +12,8 @@
 // redemption is disabled, which matches every reward use case requiring a session.
 
 import { getOperations } from '../../contract/provider'
+import { auth } from '../../lib/firebase'
+import { loadRewardsSnapshot } from './rewardsService'
 import {
   SEED_POINTS,
   seedHistory,
@@ -29,6 +31,8 @@ export type RewardsModel = {
   vouchers: WalletVoucher[]
   history: PointsEntry[]
   notice: string | null
+  // True when loading failed because of the service, so the screen offers a retry.
+  canRetry: boolean
 }
 
 export type RedeemOutcome =
@@ -47,12 +51,15 @@ function newRequestId(prefix: string): string {
 
 const now = Date.now()
 
+// ponytail: the seeded wallet and history are demo data for stub mode only. With the
+// real Functions they are replaced by the records read from Firestore on load.
 let model: RewardsModel = {
   mode: 'loading',
   pointsBalance: SEED_POINTS,
   vouchers: seedVouchers(now),
   history: seedHistory(now),
   notice: null,
+  canRetry: false,
 }
 
 // External store plumbing, consumed by useSyncExternalStore.
@@ -77,43 +84,53 @@ function set(next: Partial<RewardsModel>): void {
 
 let initStarted = false
 
-// Loads the points balance once per app session. Called from the screen on mount.
-// In stub mode the in memory store starts every user at zero, so a fixed demo credit
-// is committed through the contract to make the catalogue redeemable during testing.
-// With the real Functions the frontend never awards points. It only reads the
-// committed balance.
+const PREVIEW_SIGNED_OUT = 'Sign in to redeem rewards. You are viewing a preview of the catalogue.'
+const PREVIEW_UNAVAILABLE = 'Your Hawker Points could not be loaded right now. You are viewing a preview.'
+
+// Loads the rewards state once per app session. Called from the screen on mount.
+// With the real Functions it reads the committed balance, vouchers and history from
+// Firestore and never awards points. In stub mode the in memory store starts every
+// user at zero, so a fixed demo credit is committed through the contract and the
+// seeded vouchers and history are shown, to keep redemption testable.
 export async function initRewards(): Promise<void> {
   if (initStarted) return
   initStarted = true
 
-  const ops = getOperations()
-  // ponytail: the contract has no read operation, so the balance is read by awarding
-  // zero points under a fresh request id, which changes no record. Upgrade trigger,
-  // replace with a getPointsBalance read once the contract adds one.
-  const res = import.meta.env.VITE_USE_REAL_FUNCTIONS
-    ? await ops.awardPoints({ requestId: newRequestId('balance'), payload: { points: 0, reason: 'Balance read' } })
-    : await ops.awardPoints({ requestId: SEED_REQUEST_ID, payload: { points: SEED_POINTS, reason: 'Simulated demo credit' } })
-
-  if (res.ok) {
-    set({ mode: 'live', pointsBalance: res.result.pointsBalance, notice: null })
+  if (import.meta.env.VITE_USE_REAL_FUNCTIONS) {
+    const user = auth?.currentUser
+    // Never show the stub demo records as if they were this user's real records.
+    const empty = { pointsBalance: 0, vouchers: [], history: [] }
+    if (!user) {
+      set({ mode: 'guest', ...empty, notice: PREVIEW_SIGNED_OUT, canRetry: false })
+      return
+    }
+    try {
+      const snapshot = await loadRewardsSnapshot(user)
+      set({ mode: 'live', ...snapshot, notice: null, canRetry: false })
+    } catch {
+      // Keep the catalogue browsable but disable redemption until a retry succeeds.
+      set({ mode: 'guest', ...empty, notice: PREVIEW_UNAVAILABLE, canRetry: true })
+    }
     return
   }
 
-  if (res.error.kind === 'unauthenticated') {
-    set({
-      mode: 'guest',
-      pointsBalance: SEED_POINTS,
-      notice: 'Sign in to redeem rewards. You are viewing a preview of the catalogue.',
-    })
-    return
-  }
-
-  // Service error. Keep the preview browsable but disable redemption.
-  set({
-    mode: 'guest',
-    pointsBalance: SEED_POINTS,
-    notice: 'The rewards service is unavailable right now. You are viewing a preview.',
+  const res = await getOperations().awardPoints({
+    requestId: SEED_REQUEST_ID,
+    payload: { points: SEED_POINTS, reason: 'Simulated demo credit' },
   })
+  if (res.ok) {
+    set({ mode: 'live', pointsBalance: res.result.pointsBalance, notice: null, canRetry: false })
+    return
+  }
+  const signedOut = res.error.kind === 'unauthenticated'
+  set({ mode: 'guest', notice: signedOut ? PREVIEW_SIGNED_OUT : PREVIEW_UNAVAILABLE, canRetry: !signedOut })
+}
+
+// Runs the initial load again after a service failure, for the retry button.
+export async function retryRewards(): Promise<void> {
+  initStarted = false
+  set({ mode: 'loading', notice: null, canRetry: false })
+  await initRewards()
 }
 
 // Redemption (UC-33).
