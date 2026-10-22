@@ -1,18 +1,16 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import SimulatedValue from '../../components/SimulatedValue'
 import {
   BADGES,
   CATALOGUE,
   CATEGORIES,
-  STREAK,
   tierFor,
   type Reward,
   type VoucherStatus,
 } from './rewardsData'
 import {
   getModel,
-  initRewards,
+  observeRewards,
   retryRewards,
   redeemReward,
   subscribe,
@@ -26,8 +24,8 @@ import './rewards.css'
 // Points covers View Hawker Points (UC-27) and View Badges and Streaks (UC-29).
 // All values are simulated. Redemption commits through the Cross Feature Contract.
 
-type Section = 'Rewards' | 'Wallet' | 'Points'
-const SECTIONS: readonly Section[] = ['Rewards', 'Wallet', 'Points']
+type Section = 'Vouchers' | 'Wallet' | 'Points'
+const SECTIONS: readonly Section[] = ['Vouchers', 'Wallet', 'Points']
 
 const formatPoints = (n: number) => n.toLocaleString()
 
@@ -46,11 +44,10 @@ const REDEEM_MESSAGES: Record<RedeemFailReason, string> = {
 
 function RewardsScreen() {
   const model = useSyncExternalStore(subscribe, getModel)
-  const [section, setSection] = useState<Section>('Rewards')
+  const [section, setSection] = useState<Section>('Vouchers')
 
-  useEffect(() => {
-    void initRewards()
-  }, [])
+  const tier = tierFor(model.pointsEarnedYear)
+  useEffect(observeRewards, [])
 
   return (
     <div className="rewards">
@@ -63,7 +60,12 @@ function RewardsScreen() {
             <span className="rewards-banner-unit"> pts</span>
           </p>
         </div>
-        <span className="rewards-tier">{tierFor(model.pointsBalance).current.name}</span>
+        <div className="rewards-medal" aria-label={`${tier.current.name} membership`}><span aria-hidden="true">✦</span><strong>{tier.current.name}</strong></div>
+        <div className="banner-progress">
+          <p>Points earned this year: {formatPoints(model.pointsEarnedYear)}</p>
+          <progress aria-label="Progress to next membership tier" max={100} value={tier.fraction * 100} />
+          <span>{model.mode !== 'live' ? 'Loading your progress' : tier.next ? `${formatPoints(tier.pointsToNext)} points to ${tier.next.name}` : 'Highest tier reached'}</span>
+        </div>
       </header>
 
       {model.notice && (
@@ -76,6 +78,8 @@ function RewardsScreen() {
           )}
         </div>
       )}
+
+<p className="rewards-expiry">Spendable points expire on 31 December each year.</p>
 
       {/* Section tabs. */}
       <nav className="rewards-tabs" aria-label="Rewards sections">
@@ -93,7 +97,7 @@ function RewardsScreen() {
       </nav>
 
       <div className="rewards-body">
-        {section === 'Rewards' && <BrowseRewards />}
+        {section === 'Vouchers' && <BrowseRewards />}
         {section === 'Wallet' && <WalletView />}
         {section === 'Points' && <PointsView />}
       </div>
@@ -141,7 +145,7 @@ function BrowseRewards() {
             return (
               <li key={reward.id}>
                 <button type="button" className="reward-card" onClick={() => setSelected(reward)}>
-                  <span className="reward-card-main">
+                  <span className="reward-art" aria-hidden="true">{reward.category === 'Drinks' ? '☕' : reward.category === 'Food' ? '🍜' : '🎟️'}</span><span className="reward-card-main">
                     <span className="reward-card-title">{reward.title}</span>
                     <span className="reward-card-desc">{reward.description}</span>
                     <span className="reward-card-cost">{formatPoints(reward.costPoints)} pts</span>
@@ -153,7 +157,7 @@ function BrowseRewards() {
                       !reward.available ? 'out' : redeemable ? 'ok' : 'low'
                     }`}
                   >
-                    {!reward.available ? 'Unavailable' : affordable ? 'Redeemable' : 'Not enough points'}
+                    {!reward.available ? 'Unavailable' : affordable ? 'Claim voucher' : 'View voucher'}
                   </span>
                 </button>
               </li>
@@ -202,18 +206,17 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
           // Redemption success, the UC-33 post condition.
           <div className="rewards-success">
             <p className="rewards-success-emoji" aria-hidden="true">🎉</p>
-            <h2 id="reward-sheet-title">Reward redeemed</h2>
+            <h2 id="reward-sheet-title">Shiok! It’s yours.</h2>
             <p>
               Your voucher for <strong>{reward.title}</strong> has been added to your Reward Wallet.
             </p>
-            <p className="rewards-success-id">Voucher {result.voucher.voucherId}</p>
             <button type="button" className="rewards-primary" onClick={onClose}>
               Done
             </button>
           </div>
         ) : (
           <>
-            <h2 id="reward-sheet-title">{reward.title}</h2>
+            <div className="detail-ticket" aria-hidden="true">🎟️</div><p className="detail-label">Your next little treat</p><h2 id="reward-sheet-title">{reward.title}</h2>
             <p className="rewards-sheet-desc">{reward.description}</p>
 
             <dl className="rewards-sheet-meta">
@@ -225,7 +228,7 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
                 <div>
                   <dt>Voucher value</dt>
                   <dd>
-                    <SimulatedValue cents={reward.faceValueCents} />
+                    ${(reward.faceValueCents / 100).toFixed(2)}
                   </dd>
                 </div>
               )}
@@ -260,14 +263,14 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
               </p>
             )}
 
-            <button
+            {(canRedeem || busy) && <button
               type="button"
               className="rewards-primary"
-              disabled={!canRedeem}
+              disabled={busy}
               onClick={onRedeem}
             >
               {busy ? 'Redeeming…' : `Redeem for ${formatPoints(reward.costPoints)} pts`}
-            </button>
+            </button>}
           </>
         )}
       </div>
@@ -317,11 +320,11 @@ function WalletView() {
           {vouchers.map((v) => (
             <li key={v.voucherId}>
               <div className={`voucher-card voucher-card--${v.status}`}>
-                <div className="voucher-card-main">
+                <span className="reward-art" aria-hidden="true">🎟️</span><div className="voucher-card-main">
                   <span className="voucher-card-title">{v.title}</span>
                   {v.faceValueCents !== undefined && (
                     <span className="voucher-card-value">
-                      <SimulatedValue cents={v.faceValueCents} />
+                      ${(v.faceValueCents / 100).toFixed(2)}
                     </span>
                   )}
                   <span className="voucher-card-dates">
@@ -346,7 +349,8 @@ function WalletView() {
 
 function PointsView() {
   const model = useSyncExternalStore(subscribe, getModel)
-  const progress = tierFor(model.pointsBalance)
+  const progress = tierFor(model.pointsEarnedYear)
+  const [allHistory, setAllHistory] = useState(false)
 
   return (
     <section aria-label="Hawker Points, badges and streaks">
@@ -374,13 +378,13 @@ function PointsView() {
 
       {/* Dining streak (UC-29). */}
       <div className="rewards-panel streak-panel">
-        <div className="streak-figure">
-          <span className="streak-count">{model.mode === 'loading' ? '—' : STREAK.current}</span>
+        <div className="streak-figure"><span className="streak-flame" aria-hidden="true">🔥</span>
+          <span className="streak-count">{model.mode === 'live' ? model.streak.current : '—'}</span>
           <span className="streak-unit">day streak</span>
         </div>
         <div className="streak-detail">
-          <p className="streak-best">Best: {STREAK.best} days</p>
-          <p className="streak-hint">{STREAK.qualifyingAction}</p>
+          <p className="streak-best">Best: {model.streak.best} days</p>
+          <p className="streak-hint">A qualifying visit keeps your streak going.</p>
         </div>
       </div>
 
@@ -388,22 +392,22 @@ function PointsView() {
       <h3 className="rewards-subhead">Badges</h3>
       <ul className="badge-grid">
         {BADGES.map((b) => (
-          <li key={b.id} className={`badge${b.earned ? '' : ' is-locked'}`}>
+          <li key={b.id} className={`badge${model.badges.includes(b.id) ? '' : ' is-locked'}`}>
             <span className="badge-emoji" aria-hidden="true">{b.emoji}</span>
             <span className="badge-name">{b.name}</span>
             <span className="badge-desc">{b.description}</span>
-            <span className="badge-state">{b.earned ? 'Earned' : 'Locked'}</span>
+            <span className="badge-state">{model.badges.includes(b.id) ? 'Earned' : 'Locked'}</span>
           </li>
         ))}
       </ul>
 
-      {/* Points history (UC-27). */}
+      {/* Recent points history. */}
       <h3 className="rewards-subhead">Points history</h3>
       {model.history.length === 0 ? (
         <p className="rewards-empty">No points activity yet.</p>
       ) : (
         <ul className="history-list">
-          {model.history.map((h) => (
+          {(allHistory ? model.history : model.history.slice(0, 5)).map((h) => (
             <li key={h.id} className="history-row">
               <span className="history-reason">{h.reason}</span>
               <span className="history-date">{formatDate(h.at)}</span>
@@ -415,6 +419,7 @@ function PointsView() {
           ))}
         </ul>
       )}
+      {model.history.length > 5 && <button className="rewards-retry" onClick={() => setAllHistory(!allHistory)}>{allHistory ? 'Show recent history' : 'View all history'}</button>}
     </section>
   )
 }

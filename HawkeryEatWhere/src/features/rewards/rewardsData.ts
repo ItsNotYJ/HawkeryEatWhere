@@ -6,7 +6,7 @@
 // data for Browse Rewards (UC-32), View Reward Details (UC-26), View Hawker Points
 // (UC-27), Manage Reward Wallet (UC-28) and View Badges and Streaks (UC-29).
 
-export type RewardCategory = 'Food' | 'Drinks' | 'Vouchers' | 'Merch'
+export type RewardCategory = 'Food' | 'Drinks' | 'Vouchers'
 
 export type Reward = {
   id: string
@@ -45,13 +45,7 @@ export type Badge = {
   name: string
   description: string
   emoji: string
-  earned: boolean
 }
-
-// Starting simulated Hawker Points balance, so the feature is demonstrable before
-// the purchase feature credits real points. Seeded through the contract on first
-// load (rewardsStore.initRewards).
-export const SEED_POINTS = 1250
 
 // Reward catalogue (UC-32 and UC-26).
 
@@ -96,7 +90,7 @@ export const CATALOGUE: readonly Reward[] = [
   {
     id: 'r_voucher2',
     title: '$2 Hawker Voucher',
-    description: 'A simulated $2 voucher usable at any participating hawker stall.',
+    description: 'A $2 voucher usable at any participating hawker stall.',
     costPoints: 500,
     category: 'Vouchers',
     validityDays: 60,
@@ -106,21 +100,12 @@ export const CATALOGUE: readonly Reward[] = [
   {
     id: 'r_voucher5',
     title: '$5 Hawker Voucher',
-    description: 'A simulated $5 voucher usable at any participating hawker stall.',
+    description: 'A $5 voucher usable at any participating hawker stall.',
     costPoints: 1200,
     category: 'Vouchers',
     validityDays: 60,
     available: true,
     faceValueCents: 500,
-  },
-  {
-    id: 'r_tote',
-    title: 'HawkeryEatWhere Tote Bag',
-    description: 'A limited-edition cotton tote. Currently out of stock.',
-    costPoints: 2000,
-    category: 'Merch',
-    validityDays: 90,
-    available: false,
   },
 ]
 
@@ -129,7 +114,6 @@ export const CATEGORIES: readonly ('All' | RewardCategory)[] = [
   'Food',
   'Drinks',
   'Vouchers',
-  'Merch',
 ]
 
 // Membership tiers (UC-27).
@@ -138,9 +122,10 @@ export type Tier = { name: string; min: number }
 
 export const TIERS: readonly Tier[] = [
   { name: 'Bronze', min: 0 },
-  { name: 'Silver', min: 1000 },
-  { name: 'Gold', min: 2500 },
-  { name: 'Platinum', min: 5000 },
+  { name: 'Silver', min: 500 },
+  { name: 'Gold', min: 1500 },
+  { name: 'Platinum', min: 3500 },
+  { name: 'Diamond', min: 7500 },
 ]
 
 export type TierProgress = {
@@ -173,54 +158,9 @@ export function tierFor(points: number): TierProgress {
 // Badges and streak (UC-29).
 
 export const BADGES: readonly Badge[] = [
-  { id: 'b_first_bite', name: 'First Bite', description: 'Completed your first simulated purchase.', emoji: '🍜', earned: true },
-  { id: 'b_kopi', name: 'Kopi Connoisseur', description: 'Bought 10 drinks at hawker stalls.', emoji: '☕', earned: true },
-  { id: 'b_explorer', name: 'Centre Explorer', description: 'Visited 5 different hawker centres.', emoji: '🗺️', earned: true },
-  { id: 'b_trailblazer', name: 'Trailblazer', description: 'Completed a full Hawker Trail.', emoji: '🥾', earned: false },
-  { id: 'b_regular', name: 'Regular', description: 'Keep a 30-day dining streak.', emoji: '🔥', earned: false },
+  { id: 'b_first_bite', name: 'First Bite', description: 'Completed your first simulated purchase.', emoji: '🍜' },
+  { id: 'b_kopi', name: 'Kopi Connoisseur', description: 'Bought 10 drinks at hawker stalls.', emoji: '☕' },
+  { id: 'b_explorer', name: 'Centre Explorer', description: 'Visited 5 different hawker centres.', emoji: '🗺️' },
+  { id: 'b_trailblazer', name: 'Trailblazer', description: 'Completed a full Hawker Trail.', emoji: '🥾' },
+  { id: 'b_regular', name: 'Regular', description: 'Keep a 30-day dining streak.', emoji: '🔥' },
 ]
-
-export const STREAK = {
-  current: 4,
-  best: 9,
-  qualifyingAction: 'Dine at any hawker centre today to keep your streak going.',
-}
-
-// Seed points history (UC-27). Display only simulated records. Live redemptions
-// are appended by rewardsStore.
-
-const DAY = 86_400_000
-
-export function seedHistory(now: number): PointsEntry[] {
-  return [
-    { id: 'h_seed', delta: SEED_POINTS, reason: 'Welcome bonus', at: now - 20 * DAY },
-    { id: 'h_lunch', delta: 12, reason: 'Purchase at Maxwell Food Centre', at: now - 6 * DAY },
-    { id: 'h_dinner', delta: 8, reason: 'Purchase at Chinatown Complex', at: now - 2 * DAY },
-  ]
-}
-
-// Seed reward wallet (UC-28). Two prior simulated vouchers, so the wallet and its
-// status filter are demonstrable immediately.
-
-export function seedVouchers(now: number): WalletVoucher[] {
-  return [
-    {
-      voucherId: 'vch_seed_used',
-      rewardId: 'r_kopi',
-      title: 'Free Kopi or Teh',
-      costPoints: 150,
-      issuedAt: now - 10 * DAY,
-      expiresAt: now + 20 * DAY,
-      status: 'used',
-    },
-    {
-      voucherId: 'vch_seed_expired',
-      rewardId: 'r_dessert',
-      title: 'Free Local Dessert',
-      costPoints: 250,
-      issuedAt: now - 70 * DAY,
-      expiresAt: now - 10 * DAY,
-      status: 'expired',
-    },
-  ]
-}
