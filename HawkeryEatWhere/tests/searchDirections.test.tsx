@@ -31,6 +31,10 @@ let openSpy: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
   resetDeviceLocationSession()
+  Object.defineProperty(navigator, 'permissions', {
+    configurable: true,
+    value: { query: async () => ({ state: 'granted' }) },
+  })
   openSpy = vi.spyOn(window, 'open').mockReturnValue({} as Window)
   Object.defineProperty(navigator, 'geolocation', {
     configurable: true,
@@ -64,10 +68,10 @@ test('a centre without coordinates never opens the map service', () => {
   expect(openSpy).not.toHaveBeenCalled()
 })
 
-test('a blocked window is reported as a failed launch', () => {
+test('a null window handle does not falsely report a blocked map', () => {
   openSpy.mockReturnValue(null)
 
-  expect(openDirections(centre)).toBe('blocked')
+  expect(openDirections(centre)).toBe('opened')
 })
 
 test('a failed launch keeps the address available to the user', async () => {
@@ -149,14 +153,17 @@ test('the warning states when no open alternative exists in the radius', () => {
 
 test('directions to a centre closed on the selected date warn before the map opens', async () => {
   render(<SearchScreen />)
+  fireEvent.click(screen.getByRole('button', { name: /Centres Nearby/ }))
   await screen.findByText('Maxwell Food Centre')
 
-  fireEvent.click(screen.getByLabelText('Include centres closed on this date'))
+  fireEvent.click(screen.getByRole('button', { name: 'Advanced Search' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Closed' }))
+  fireEvent.click(screen.getByRole('button', { name: /Centres Nearby/ }))
   await screen.findByText('Amoy Street Food Centre')
 
   const buttons = await screen.findAllByRole('button')
   const details = buttons.find(
-    (button) => button.textContent === 'Details for Amoy Street Food Centre',
+    (button) => button.textContent === 'View Details for Amoy Street Food Centre',
   )
   if (!details) throw new Error('details action missing')
 

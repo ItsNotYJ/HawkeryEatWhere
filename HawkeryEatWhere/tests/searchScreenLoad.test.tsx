@@ -57,6 +57,7 @@ test('a typed endpoint failure is shown and the retry re-issues the request', as
   state.failures = 1
 
   render(<SearchScreen />)
+  fireEvent.click(screen.getByRole('button', { name: /Centres Nearby/ }))
 
   expect(await screen.findByText(/rate limited/)).toBeTruthy()
   expect(state.calls).toBe(1)
