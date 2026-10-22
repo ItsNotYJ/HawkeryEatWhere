@@ -23,7 +23,16 @@ service cloud.firestore {
 
       // Hawker Points, point history and reward vouchers are Protected Records.
       // The owner may read them. Only the trusted rewards Functions write them.
-      match /loyalty/points { allow get: if owns(userId); }
+      match /loyalty/points {
+        allow get: if owns(userId);
+        // Initialization grants no points. Updates and deletion remain denied.
+        allow create: if owns(userId)
+          && request.resource.data.keys().hasOnly(['pointsBalance', 'simulated'])
+          && request.resource.data.pointsBalance == 0
+          && request.resource.data.simulated == true;
+      }
+      match /badges/{badgeId} { allow read: if owns(userId); }
+      match /progress/streak { allow get: if owns(userId); }
       match /pointEvents/{eventId} { allow read: if owns(userId); }
       match /vouchers/{voucherId} { allow read: if owns(userId); }
 

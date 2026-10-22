@@ -1,53 +1,74 @@
-import { afterEach, expect, test, vi } from 'vitest'
-import { createStubOperations } from '../src/contract/stubs/stubs'
-import { CATALOGUE, SEED_POINTS } from '../src/features/rewards/rewardsData'
+import { beforeEach, expect, test, vi } from 'vitest'
+import type { User } from 'firebase/auth'
+import type { RewardsSnapshot } from '../src/features/rewards/rewardsService'
 
-// Loads a fresh rewards store whose contract is a stub bound to the given session.
-// The store is module scoped, so each test resets modules to start from a clean state.
-async function loadStore(signedIn: boolean) {
+const mocks = vi.hoisted(() => ({
+  auth: { currentUser: { uid: 'u1', getIdToken: async () => 'token' } as User | null },
+  read: vi.fn(),
+  redeem: vi.fn(),
+  onChange: undefined as (() => void) | undefined,
+  unsubscribe: vi.fn(),
+}))
+vi.mock('../src/lib/firebase', () => ({ auth: mocks.auth }))
+vi.mock('firebase/auth', () => ({
+  onAuthStateChanged: (_auth: unknown, callback: () => void) => {
+    mocks.onChange = callback
+    return mocks.unsubscribe
+  },
+}))
+vi.mock('../src/features/rewards/rewardsService', () => ({ loadRewardsSnapshot: mocks.read }))
+vi.mock('../src/contract/provider', () => ({ getOperations: () => ({ redeemReward: mocks.redeem }) }))
+
+const empty: RewardsSnapshot = { pointsBalance: 0, pointsEarnedYear: 0, badges: [], streak: { current: 0, best: 0 }, vouchers: [], history: [] }
+
+beforeEach(() => {
   vi.resetModules()
-  const ops = createStubOperations({ auth: { currentUser: signedIn ? { uid: 'u1' } : null } })
-  vi.doMock('../src/contract/provider', () => ({ getOperations: () => ops }))
+  vi.clearAllMocks()
+  mocks.auth.currentUser = { uid: 'u1', getIdToken: async () => 'token' } as User
+  mocks.read.mockResolvedValue(empty)
+})
+
+test('a new account loads zero points with no demo vouchers or history', async () => {
   const store = await import('../src/features/rewards/rewardsStore')
   await store.initRewards()
-  return store
-}
-
-afterEach(() => {
-  vi.doUnmock('../src/contract/provider')
+  expect(mocks.read).toHaveBeenCalledWith(mocks.auth.currentUser)
+  expect(store.getModel()).toMatchObject({ ...empty, mode: 'live' })
+  expect(mocks.redeem).not.toHaveBeenCalled()
 })
 
-test('a signed in user sees the committed balance and can redeem an affordable reward', async () => {
-  const store = await loadStore(true)
-  expect(store.getModel().mode).toBe('live')
-  expect(store.getModel().pointsBalance).toBe(SEED_POINTS)
-
-  const reward = CATALOGUE.find((r) => r.costPoints <= SEED_POINTS)!
-  const vouchersBefore = store.getModel().vouchers.length
-  const outcome = await store.redeemReward(reward)
-
-  expect(outcome.ok).toBe(true)
-  expect(store.getModel().pointsBalance).toBe(SEED_POINTS - reward.costPoints)
-  expect(store.getModel().vouchers).toHaveLength(vouchersBefore + 1)
-  expect(store.getModel().history[0].delta).toBe(-reward.costPoints)
+test('later sign ins preserve the saved balance and read failures offer retry', async () => {
+  const store = await import('../src/features/rewards/rewardsStore')
+  mocks.read.mockResolvedValueOnce({ ...empty, pointsBalance: 75 })
+  await store.initRewards()
+  expect(store.getModel().pointsBalance).toBe(75)
+  mocks.read.mockRejectedValueOnce(new Error('Unavailable'))
+  await store.retryRewards()
+  expect(store.getModel()).toMatchObject({ ...empty, mode: 'guest', canRetry: true })
+  await store.retryRewards()
+  expect(store.getModel()).toMatchObject({ ...empty, mode: 'live', canRetry: false })
 })
 
-test('redeeming a reward that costs more than the balance changes nothing', async () => {
-  const store = await loadStore(true)
-  const reward = CATALOGUE.find((r) => r.costPoints > SEED_POINTS)!
-  const before = store.getModel()
-
-  const outcome = await store.redeemReward(reward)
-
-  expect(outcome).toEqual({ ok: false, reason: 'conflict' })
-  expect(store.getModel()).toBe(before)
+test('account changes and cleanup discard earlier account data and pending reads', async () => {
+  const store = await import('../src/features/rewards/rewardsStore')
+  const cleanup = store.observeRewards()
+  let finish!: (value: RewardsSnapshot) => void
+  mocks.read.mockReturnValueOnce(new Promise<RewardsSnapshot>((resolve) => { finish = resolve }))
+  const pending = store.initRewards()
+  mocks.auth.currentUser = { uid: 'u2', getIdToken: async () => 'token' } as User
+  mocks.onChange!()
+  await vi.waitFor(() => expect(store.getModel().mode).toBe('live'))
+  finish({ ...empty, pointsBalance: 999 })
+  await pending
+  expect(store.getModel().pointsBalance).toBe(0)
+  cleanup()
+  expect(mocks.unsubscribe).toHaveBeenCalled()
+  expect(store.getModel()).toMatchObject({ ...empty, mode: 'loading' })
 })
 
-test('without a session the catalogue is a preview and redemption is refused', async () => {
-  const store = await loadStore(false)
-  expect(store.getModel().mode).toBe('guest')
-
-  const outcome = await store.redeemReward(CATALOGUE[0])
-
-  expect(outcome).toEqual({ ok: false, reason: 'guest' })
+test('signing out clears rewards and does not read Firestore', async () => {
+  const store = await import('../src/features/rewards/rewardsStore')
+  mocks.auth.currentUser = null
+  await store.initRewards()
+  expect(store.getModel()).toMatchObject({ ...empty, mode: 'guest' })
+  expect(mocks.read).not.toHaveBeenCalled()
 })

@@ -31,6 +31,8 @@ if (!getApps().length) initializeApp()
 const db = getFirestore()
 
 const DAY_MS = 86_400_000
+// The application year follows Singapore local time.
+const singaporeYear = (date: Date) => new Date(date.getTime() + 8 * 60 * 60 * 1000).getUTCFullYear()
 const REQUEST_ID = /^[a-zA-Z0-9_-]{1,128}$/
 
 const fail = <T>(kind: OperationError['kind']): OperationResult<T> => ({ ok: false, error: { kind } })
@@ -79,14 +81,16 @@ export async function redeemRewardForUser(
     return await db.runTransaction(async (tx) => {
       const prior = await tx.get(marker)
       if (prior.exists) return { ok: true, result: prior.data()!.result as RedeemRewardResult }
-      const balance = (await tx.get(pointsRef)).data()?.pointsBalance ?? 0
+      const pointsData = (await tx.get(pointsRef)).data()
+      const year = singaporeYear(new Date())
+      const balance = pointsData?.year && pointsData.year !== year ? 0 : pointsData?.pointsBalance ?? 0
       if (!isPoints(balance)) return fail<RedeemRewardResult>('internal')
       if (balance < reward.costPoints) return fail<RedeemRewardResult>('conflict')
 
       const now = Timestamp.now()
       const pointsBalance = balance - reward.costPoints
       const result: RedeemRewardResult = { voucherId: voucherRef.id, pointsBalance }
-      tx.set(pointsRef, { pointsBalance, simulated: true }, { merge: true })
+      tx.set(pointsRef, { pointsBalance, year, pointsEarnedYear: pointsData?.year === year ? pointsData.pointsEarnedYear ?? 0 : pointsData?.year ? 0 : balance, simulated: true }, { merge: true })
       tx.set(owner.collection('pointEvents').doc(voucherRef.id), {
         points: -reward.costPoints,
         reason: `Redeemed ${reward.title}`,
@@ -126,12 +130,14 @@ async function changePoints(
     return await db.runTransaction(async (tx) => {
       const prior = await tx.get(marker)
       if (prior.exists) return { ok: true, result: prior.data()!.result as PointsResult }
-      const balance = (await tx.get(pointsRef)).data()?.pointsBalance ?? 0
+      const pointsData = (await tx.get(pointsRef)).data()
+      const year = singaporeYear(new Date())
+      const balance = pointsData?.year && pointsData.year !== year ? 0 : pointsData?.pointsBalance ?? 0
       if (!isPoints(balance)) return fail<PointsResult>('internal')
       if (balance + delta < 0) return fail<PointsResult>('conflict')
 
       const result: PointsResult = { pointsBalance: balance + delta }
-      tx.set(pointsRef, { pointsBalance: result.pointsBalance, simulated: true }, { merge: true })
+      tx.set(pointsRef, { pointsBalance: result.pointsBalance, year, pointsEarnedYear: (pointsData?.year === year ? pointsData.pointsEarnedYear ?? 0 : pointsData?.year ? 0 : balance) + Math.max(delta, 0), simulated: true }, { merge: true })
       tx.set(owner.collection('pointEvents').doc(`pc_${requestId}`), {
         points: delta,
         reason,
@@ -179,6 +185,64 @@ export async function awardPointsForUser(
   return checkEnvelope<PointsResult>(uid, input) ?? fail('validation')
 }
 
+/** Creates a zero points record once for the authenticated user. Existing balances stay unchanged. */
+export async function initializePointsForUser(uid: string | undefined): Promise<OperationResult<PointsResult>> {
+  if (!uid) return fail('unauthenticated')
+  const ref = db.collection('users').doc(uid).collection('loyalty').doc('points')
+  try {
+    return await db.runTransaction(async (tx) => {
+      const existing = await tx.get(ref)
+      if (existing.exists) {
+        const pointsBalance = existing.data()?.pointsBalance
+        return isPoints(pointsBalance) ? { ok: true, result: { pointsBalance } } : fail('internal')
+      }
+      tx.create(ref, { pointsBalance: 0, pointsEarnedYear: 0, year: singaporeYear(new Date()), simulated: true })
+      return { ok: true, result: { pointsBalance: 0 } }
+    })
+  } catch {
+    return fail('internal')
+  }
+}
+
+export const initializePoints = onCall((req) => initializePointsForUser(req.auth?.uid))
+
 export const redeemReward = onCall<CommitInput<RedeemRewardPayload>>((req) => redeemRewardForUser(req.auth?.uid, req.data))
 export const deductPoints = onCall<CommitInput<DeductPointsPayload>>((req) => deductPointsForUser(req.auth?.uid, req.data))
 export const awardPoints = onCall<CommitInput<AwardPointsPayload>>((req) => awardPointsForUser(req.auth?.uid, req.data))
+
+/** Advances verified purchase streak and badges once per committed purchase. */
+export async function recordDiningActivityForUser(uid: string | undefined, transactionId: string | undefined) {
+  if (!uid) return fail('unauthenticated')
+  if (!transactionId || !REQUEST_ID.test(transactionId)) return fail('validation')
+  const owner = db.collection('users').doc(uid)
+  const purchaseRef = owner.collection('transactions').doc(transactionId)
+  const marker = owner.collection('diningCommits').doc(transactionId)
+  const streakRef = owner.collection('progress').doc('streak')
+  try {
+    return await db.runTransaction(async (tx) => {
+      const [purchase, prior, saved] = await Promise.all([tx.get(purchaseRef), tx.get(marker), tx.get(streakRef)])
+      if (!purchase.exists) return fail('validation')
+      if (prior.exists) return { ok: true, result: prior.data()!.result }
+      const at = purchase.data()?.at as Timestamp | undefined
+      if (!at || typeof at.toDate !== 'function') return fail('validation')
+      const day = new Date(at.toMillis() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)
+      const lastDay = saved.data()?.lastDay as string | undefined
+      if (lastDay && day <= lastDay) return fail('validation')
+      const previous = lastDay ? Date.parse(lastDay) : 0
+      const consecutive = previous && Date.parse(day) - previous === DAY_MS
+      const current = consecutive ? (saved.data()?.current ?? 0) + 1 : 1
+      const best = Math.max(current, saved.data()?.best ?? 0)
+      const result = { current, best }
+      tx.set(streakRef, { ...result, lastDay: day, updatedAt: Timestamp.now() })
+      tx.set(owner.collection('badges').doc('b_first_bite'), { earnedAt: at }, { merge: true })
+      if (current >= 30) tx.set(owner.collection('badges').doc('b_regular'), { earnedAt: at }, { merge: true })
+      tx.set(marker, { result })
+      return { ok: true, result }
+    })
+  } catch {
+    return fail('internal')
+  }
+}
+
+export const recordDiningActivity = onCall<{ transactionId: string }>((req) =>
+  recordDiningActivityForUser(req.auth?.uid, req.data?.transactionId))

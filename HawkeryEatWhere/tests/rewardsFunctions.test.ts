@@ -68,6 +68,15 @@ test('redeeming deducts points and issues one voucher atomically, and a replay c
   expect(await readAsServer('u1')).toEqual({ balance: 200, vouchers: 1, events: 1 })
 })
 
+test('initializing points saves zero and preserves an existing balance', async () => {
+  expect(await fns.initializePointsForUser(undefined)).toEqual({ ok: false, error: { kind: 'unauthenticated' } })
+  expect(await fns.initializePointsForUser('new-user')).toEqual({ ok: true, result: { pointsBalance: 0 } })
+  expect(await readAsServer('new-user')).toEqual({ balance: 0, vouchers: 0, events: 0 })
+  await seedPoints('new-user', 42)
+  expect(await fns.initializePointsForUser('new-user')).toEqual({ ok: true, result: { pointsBalance: 42 } })
+  expect(await readAsServer('new-user')).toEqual({ balance: 42, vouchers: 0, events: 0 })
+})
+
 test('a redemption the user cannot afford, or with a wrong price, changes nothing', async () => {
   await seedPoints('u2', 100)
 
@@ -77,8 +86,8 @@ test('a redemption the user cannot afford, or with a wrong price, changes nothin
   const cheap = await fns.redeemRewardForUser('u2', { requestId: 'redeem-3', payload: { rewardId: 'r_kopi', costPoints: 1 } })
   expect(cheap).toEqual({ ok: false, error: { kind: 'validation' } })
 
-  const unavailable = await fns.redeemRewardForUser('u2', { requestId: 'redeem-4', payload: { rewardId: 'r_tote', costPoints: 2000 } })
-  expect(unavailable).toEqual({ ok: false, error: { kind: 'validation' } })
+  const unknownReward = await fns.redeemRewardForUser('u2', { requestId: 'redeem-4', payload: { rewardId: 'unknown_reward', costPoints: 2000 } })
+  expect(unknownReward).toEqual({ ok: false, error: { kind: 'validation' } })
 
   expect(await readAsServer('u2')).toEqual({ balance: 100, vouchers: 0, events: 0 })
 })

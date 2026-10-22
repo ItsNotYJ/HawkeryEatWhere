@@ -18,7 +18,7 @@ import type {
 } from '../../src/contract/featureInterfaces'
 
 // Hawker Points and reward redemption are implemented by the Rewards feature.
-export { awardPoints, deductPoints, redeemReward } from './rewards'
+export { awardPoints, deductPoints, redeemReward, initializePoints, recordDiningActivity } from './rewards'
 
 // ponytail: single not-implemented thrower, one guard shared by all five callables
 // instead of five copies. The 'unimplemented' HttpsError is the typed not-implemented
