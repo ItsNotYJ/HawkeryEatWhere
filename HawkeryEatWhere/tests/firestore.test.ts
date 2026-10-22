@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { initializeTestEnvironment, assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
 import { connectAuthEmulator, createUserWithEmailAndPassword, signOut, type Auth } from 'firebase/auth'
 import { connectFirestoreEmulator, deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc, type Firestore } from 'firebase/firestore'
+import { connectFunctionsEmulator, getFunctions } from 'firebase/functions'
 
 let rules: RulesTestEnvironment
 let auth: Auth
@@ -22,6 +23,7 @@ beforeAll(async () => {
   db = firestore.db
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true })
   connectFirestoreEmulator(db, '127.0.0.1', 8080)
+  connectFunctionsEmulator(getFunctions(firebase.firebaseApp), '127.0.0.1', 5001)
 
   rules = await initializeTestEnvironment({
     projectId: 'demo-hawkeryeatwhere',
