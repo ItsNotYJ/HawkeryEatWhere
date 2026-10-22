@@ -75,6 +75,18 @@ npm.cmd exec -- firebase deploy --only firestore:rules --project hawkeryeatwhere
 
 Do not put a data.gov.sg API key in a `VITE_` variable. Browser code exposes these values. Keep the key in the server environment. Current backend work and later phases are recorded in `memory/implementation.md`.
 
+## Rewards persistence
+
+Rewards always reads the signed in account from Firestore. A successful read of a missing `users/{uid}/loyalty/points` document means zero points. Registration and sign in call a trusted Function to create a zero balance document if missing. Existing balances stay unchanged.
+
+The wallet and points history read `users/{uid}/vouchers` and `users/{uid}/pointEvents`. New accounts have empty lists. Failed server reads show an error and retry action rather than demo data. Account changes and leaving the rewards screen clear cached values.
+
+Reward redemption always calls the trusted `redeemReward` Function through the shared provider. `VITE_USE_REAL_FUNCTIONS` still controls unfinished operations, including Scan QR purchases. The reward catalogue remains a static seed. Badges and streaks remain demo data pending their feature implementation.
+
+The Firebase project must have the repository Firestore Rules deployed to permit owner reads. Redemption also requires the rewards Functions deployment. Local source changes do not deploy either service. Do not grant client writes to points or vouchers.
+
+Focused wiring checks cover zero defaults, saved balances, account changes, failed reads and callable selection. Full purchase earning, deduction and voucher redemption UAT is deferred until Scan QR is implemented.
+
 ## Public data adapters
 
 `server/dataGovSg.ts` fetches NEA centre GeoJSON and the paginated closure schedule. It returns stable centre IDs, confirmed closure date ranges, and source update times. Unconfirmed dates remain marked as such. `closuresByCentreId` links rows only when a postal code identifies one centre and one closure row. Unmatched centres keep an unknown closure status. Invalid responses and rate limits produce errors so callers can show unavailable data and offer retry.
@@ -103,3 +115,9 @@ The dataset test uses mocked responses and does not call data.gov.sg. Live API c
 - `server/dataGovSg.ts` — data.gov.sg adapter, server only. It re-exports the shared record types from `src/lib/centreData/models.ts`.
 - `api/` — the Vercel Centre Data Endpoint. Not served by the Vite dev server.
 - `vite.config.ts` — React and Tailwind Vite plugins.
+
+Rewards initialization runs when the rewards screen loads. A rewards service outage does not block registration or sign in. Deploy initializePoints and the owner read rules before using rewards against the hosted Firebase project.
+
+## Annual rewards and progress
+
+Spendable points expire at the Singapore year boundary after 31 December. The current year earned total drives membership tier, so spending points does not lower the tier. The rewards screen reads badges and dining streak progress from Firestore. A verified purchase can be recorded once through `recordDiningActivity`, which awards First Bite and the 30 day Regular badge. Other badge criteria require the later purchase and trail implementations. Deploy updated rules and Functions before using these paths on a hosted project.

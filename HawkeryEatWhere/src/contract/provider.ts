@@ -1,13 +1,16 @@
 // src/contract/provider.ts
-// The stub-or-callable seam. Every feature imports the CrossFeatureOperations interface
-// and calls getOperations(), never a concrete implementation. Flipping
-// VITE_USE_REAL_FUNCTIONS swaps the in-repo stubs for the real callable Functions with
-// no caller change. (R9 AC1, R9 AC3)
+// Rewards always uses its trusted callable. The flag selects the implementation
+// for unfinished operations while their feature work is in progress.
 
 import type { CrossFeatureOperations } from './featureInterfaces'
 import { stubOperations } from './stubs/stubs'
 import { callableOperations } from './callable'
 
+const developmentOperations: CrossFeatureOperations = {
+  ...stubOperations,
+  redeemReward: callableOperations.redeemReward,
+}
+
 export function getOperations(): CrossFeatureOperations {
-  return import.meta.env.VITE_USE_REAL_FUNCTIONS ? callableOperations : stubOperations
+  return import.meta.env.VITE_USE_REAL_FUNCTIONS ? callableOperations : developmentOperations
 }

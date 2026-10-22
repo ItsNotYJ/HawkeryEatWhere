@@ -44,7 +44,7 @@ function HomeScreen() {
   }[activePage]
 
   return (
-    <main className="home-screen">
+    <main className={`home-screen${activePage === 'Rewards' ? ' home-screen--rewards' : ''}`}>
       {/* Changing this key replays the page entrance transition. */}
       <section key={activePage} className="home-page" aria-live="polite">
         {screen}

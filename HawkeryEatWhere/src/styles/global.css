@@ -45,6 +45,7 @@
   --color-pandan: #2d6647;
   --color-clay: #e7d7c5;
   --color-paper: #fffdf8;
+  --color-voucher-action: #dceefa;
   /* Dark amber for unknown status. Light yellow cannot reach 4.5:1 on cream. */
   --color-amber: #7f6200;
   /* Ink at reduced opacity, used behind modal dialogs. */
