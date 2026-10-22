@@ -1,7 +1,4 @@
-// The Search tab inside the App Shell, laid out as three bands.
-// The top band holds the search box, the saved centres, and the filters. The middle band
-// holds the compact map. The bottom band holds the independently scrollable centre list.
-// All discovery state lives here so the map and the list always describe one set.
+// The Search tab keeps one discovery state for the map and the results panel.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   CentreDataError,
@@ -25,18 +22,16 @@ import CentreMap from './CentreMap'
 import ClosedCentreWarning from './ClosedCentreWarning'
 import { openDirections } from './directions'
 import FavouritesStrip from './FavouritesStrip'
-import { formatDistance } from './format'
 import LocationBar from './LocationBar'
-import { cachedDeviceLocation, hasRequestedDeviceLocation, requestDeviceLocation } from './locationSession'
+import { cachedDeviceLocation, requestDeviceLocation } from './locationSession'
 import { openAlternatives } from './logic/alternatives'
 import { availabilityOn, CLOSING_SOON_WINDOW_DAYS, type Availability } from './logic/availability'
-import { distanceMeters, withinRadius, type Coordinates } from './logic/distance'
-import { applyFilters } from './logic/filters'
+import { withinRadius, type Coordinates } from './logic/distance'
 import { matchesSearch } from './logic/search'
-import { sortCentres, type SortOrder } from './logic/sort'
+import { sortCentres } from './logic/sort'
 import { nextSuggestion } from './logic/suggestion'
 import { suggestCentres } from './logic/suggestions'
-import { resolveManualLocation } from './manualLocation'
+import { lookupPostalCode } from './postalLookup'
 import {
   currentRadiusMeters,
   MAX_RADIUS_METERS,
@@ -53,6 +48,9 @@ const ERROR_TEXT: Record<CentreDataErrorKind, string> = {
   invalid_data: 'Centres could not be loaded because the data service returned invalid data.',
 }
 
+// MapTiler postal lookup for S570320, kept locally so the fallback does not need a request.
+const DEFAULT_LOCATION: Coordinates = { latitude: 1.351981448354207, longitude: 103.8369969651103 }
+
 function SearchScreen() {
   // The provider returns a stable module, so the screen reads it once. A retry bumps the
   // attempt counter, which re-runs the request effect below.
@@ -65,28 +63,24 @@ function SearchScreen() {
   const [errorKind, setErrorKind] = useState<CentreDataErrorKind | null>(null)
   const [attempt, setAttempt] = useState(0)
 
-  const [searchLocation, setSearchLocation] = useState<Coordinates | null>(() => cachedDeviceLocation())
-  const [locationLabel, setLocationLabel] = useState<string | null>(() =>
-    cachedDeviceLocation() ? 'your device location' : null,
-  )
-  // The location panel is controlled so the empty state can open it.
-  const [locationOpen, setLocationOpen] = useState(false)
-  const [locating, setLocating] = useState(
-    () => !cachedDeviceLocation() && !hasRequestedDeviceLocation(),
-  )
+  const [searchLocation, setSearchLocation] = useState<Coordinates>(() => cachedDeviceLocation() ?? DEFAULT_LOCATION)
+  const [openPanel, setOpenPanel] = useState<'filters' | 'results' | 'saved' | null>(null)
+  const [locationPrompt, setLocationPrompt] = useState(false)
+  const [locating, setLocating] = useState(false)
   const [locationMessage, setLocationMessage] = useState<string | null>(null)
-  const [manualEntry, setManualEntry] = useState('')
 
   const [searchText, setSearchText] = useState('')
+  const [hasSearched, setHasSearched] = useState(false)
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false)
+  const [resolvedPostal, setResolvedPostal] = useState<string | null>(null)
+  const [postalLookupPending, setPostalLookupPending] = useState(false)
+  const [postalError, setPostalError] = useState<string | null>(null)
   // The radius survives a remount, so widening it and then switching tabs keeps it.
   const [radius, setRadius] = useState(() => currentRadiusMeters())
-  const [sortOrder, setSortOrder] = useState<SortOrder>('distance')
   const [selectedDate, setSelectedDate] = useState(() => todayIso())
-  const [includeClosed, setIncludeClosed] = useState(false)
-  const [availabilityFilter, setAvailabilityFilter] = useState<'any' | Availability>('any')
+  const [availabilityFilter, setAvailabilityFilter] = useState<'any' | 'open' | 'closed'>('any')
 
   const [selectedCentreId, setSelectedCentreId] = useState<string | null>(null)
-  const [suggestedCentreId, setSuggestedCentreId] = useState<string | null>(null)
   const [shownSuggestions, setShownSuggestions] = useState<string[]>([])
   const [suggestionMessage, setSuggestionMessage] = useState<string | null>(null)
   const [directionsMessage, setDirectionsMessage] = useState<string | null>(null)
@@ -121,20 +115,25 @@ function SearchScreen() {
     return () => controller.abort()
   }, [centreData, attempt])
 
-  // Ask for device location once per signed in session. Returning to this tab does not ask
-  // again, because the session keeps the flag and the last known point.
+  // Check permission on entry. Browser permission requests happen only after the prompt action.
   useEffect(() => {
-    if (cachedDeviceLocation() || hasRequestedDeviceLocation()) return
-
-    void requestDeviceLocation().then((location) => {
-      setLocating(false)
-      if (location) {
-        setSearchLocation(location)
-        setLocationLabel('your device location')
-        return
+    let active = true
+    if (!navigator.permissions?.query) {
+      if (!cachedDeviceLocation()) setLocationPrompt(true)
+      return
+    }
+    void navigator.permissions.query({ name: 'geolocation' }).then((permission) => {
+      if (!active) return
+      if (permission.state === 'granted') handleUseDeviceLocation()
+      else {
+        setSearchLocation(DEFAULT_LOCATION)
+        if (permission.state === 'prompt') setLocationPrompt(true)
+        else setLocationMessage('Device location is unavailable. Search for a hawker centre instead.')
       }
-      setLocationMessage('Device location is unavailable. Enter a postal code or area instead.')
+    }).catch(() => {
+      if (active) setLocationPrompt(true)
     })
+    return () => { active = false }
   }, [])
 
   // Load saved centre ids for the top band. The status shown next to each one comes from
@@ -162,6 +161,51 @@ function SearchScreen() {
     () => new Map((data?.centres ?? []).map((centre) => [centre.id, centre])),
     [data],
   )
+
+  // A complete postal code sets the radius origin instead of filtering centre postcodes.
+  useEffect(() => {
+    const postal = /^S?(\d{6})$/i.exec(searchText.trim())?.[1]
+    if (!postal || !data) {
+      setResolvedPostal(null)
+      setPostalLookupPending(false)
+      setPostalError(null)
+      return
+    }
+
+    const exactCentre = data.centres.find((centre) => centre.postalCode === postal)
+    if (exactCentre) {
+      setSearchLocation({ latitude: exactCentre.latitude, longitude: exactCentre.longitude })
+      setResolvedPostal(postal)
+      setPostalError(null)
+      setPostalLookupPending(false)
+      return
+    }
+
+    const controller = new AbortController()
+    setPostalLookupPending(true)
+    setPostalError(null)
+    const timer = setTimeout(() => {
+      void lookupPostalCode(postal, controller.signal).then((location) => {
+        if (controller.signal.aborted) return
+        setPostalLookupPending(false)
+        if (!location) {
+          setPostalError(`Postal code ${postal} could not be located. Try a centre name or area.`)
+          return
+        }
+        setSearchLocation(location)
+        setResolvedPostal(postal)
+        setSelectedCentreId(null)
+      }).catch(() => {
+        if (controller.signal.aborted) return
+        setPostalLookupPending(false)
+        setPostalError('Postal lookup is unavailable. Check MapTiler access and try again.')
+      })
+    }, 350)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [searchText, data])
 
   const favouriteIds = useMemo(
     () => new Set(favourites.map((favourite) => favourite.centreId)),
@@ -211,36 +255,32 @@ function SearchScreen() {
   const results = useMemo(() => {
     if (!searchLocation || inRadius.length === 0) return []
 
-    const matched = inRadius.filter((centre) => matchesSearch(centre, searchText))
-    const filtered = applyFilters(
-      matched,
-      { availability: availabilityFilter === 'any' ? undefined : availabilityFilter },
-      availabilityOf,
-    )
-    const kept = includeClosed
-      ? filtered
-      : filtered.filter((centre) => availabilityOf(centre) !== 'closed')
+    const postal = /^S?(\d{6})$/i.exec(searchText.trim())?.[1]
+    const matched = inRadius.filter((centre) => matchesSearch(centre, postal === resolvedPostal ? '' : searchText))
+    const kept = matched.filter((centre) => {
+      const availability = availabilityOf(centre)
+      if (availabilityFilter === 'closed') return availability === 'closed'
+      if (availabilityFilter === 'open') return availability === 'open' || availability === 'closingSoon'
+      return availability !== 'closed'
+    })
 
-    // Ordered strictly by the chosen sort key, as the requirements ask.
-    return sortCentres(kept, sortOrder, searchLocation)
+    return sortCentres(kept, 'distance', searchLocation)
   }, [
     inRadius,
     searchLocation,
     searchText,
+    resolvedPostal,
     availabilityFilter,
     availabilityOf,
-    includeClosed,
-    sortOrder,
   ])
 
   // Suggestions use every loaded centre, so they work before a search location is set.
-  // Closed centres are left out unless the toggle is on, so a choice is always a centre
-  // the list can show once the radius covers it.
+  // Closed centres are left out of recommendations.
   const suggestionPool = useMemo(() => {
     const centres = data?.centres ?? []
 
-    return includeClosed ? centres : centres.filter((centre) => availabilityOf(centre) !== 'closed')
-  }, [data, includeClosed, availabilityOf])
+    return centres.filter((centre) => availabilityOf(centre) !== 'closed')
+  }, [data, availabilityOf])
 
   const suggestions = useMemo(
     () => suggestCentres(suggestionPool, searchText, searchLocation),
@@ -249,7 +289,11 @@ function SearchScreen() {
 
   // Choosing a suggestion narrows the box to that centre and marks it on the map.
   function handleSelectSuggestion(centre: CentreRecord) {
+    setSuggestionsOpen(false)
+    setOpenPanel(null)
     setSearchText(centre.name)
+    setHasSearched(true)
+    setSearchLocation({ latitude: centre.latitude, longitude: centre.longitude })
     setSelectedCentreId(centre.id)
   }
 
@@ -262,44 +306,19 @@ function SearchScreen() {
   }
 
   function handleUseDeviceLocation() {
+    setLocationPrompt(false)
     setLocating(true)
     setLocationMessage(null)
 
     void requestDeviceLocation().then((location) => {
       setLocating(false)
       if (!location) {
-        setLocationMessage('Device location is unavailable. Enter a postal code or area instead.')
+        setSearchLocation(DEFAULT_LOCATION)
+        setLocationMessage('Device location is unavailable. Search for a hawker centre instead.')
         return
       }
       setSearchLocation(location)
-      setLocationLabel('your device location')
     })
-  }
-
-  // Resolve a manual entry against the fetched centres. A failed entry leaves the current
-  // search location unchanged and explains why it could not be used.
-  function handleManualSubmit() {
-    if (!data) {
-      setLocationMessage('Centre data is still loading. Try again in a moment.')
-      return
-    }
-
-    const result = resolveManualLocation(manualEntry, data.centres)
-
-    if (!result.ok) {
-      setLocationMessage(
-        result.reason === 'invalid_postal'
-          ? 'Enter a 6 digit Singapore postal code, or an area name.'
-          : 'That location could not be resolved. Your search location did not change.',
-      )
-      return
-    }
-
-    setSearchLocation({ latitude: result.location.latitude, longitude: result.location.longitude })
-    setLocationLabel(manualEntry.trim())
-    setLocationMessage(
-      result.matches > 1 ? `Matched ${result.matches} centres near ${manualEntry.trim()}.` : null,
-    )
   }
 
   // One step up, never past the maximum. The choice is remembered for the session.
@@ -313,6 +332,9 @@ function SearchScreen() {
   // When the sequence runs out the message says so and the sequence can restart.
   function handleSuggest() {
     if (!searchLocation || !data) return
+    setOpenPanel(null)
+    setSuggestionsOpen(false)
+    setSelectedCentreId(null)
 
     const choice = nextSuggestion(
       data.centres,
@@ -323,7 +345,6 @@ function SearchScreen() {
     )
 
     if (!choice) {
-      setSuggestedCentreId(null)
       setSuggestionMessage(
         shownSuggestions.length === 0
           ? 'No open centre is available to suggest within the current search radius.'
@@ -333,14 +354,12 @@ function SearchScreen() {
     }
 
     setShownSuggestions((shown) => [...shown, choice.id])
-    setSuggestedCentreId(choice.id)
     setSelectedCentreId(choice.id)
     setSuggestionMessage(null)
   }
 
   function restartSuggestions() {
     setShownSuggestions([])
-    setSuggestedCentreId(null)
     setSuggestionMessage(null)
   }
 
@@ -355,18 +374,12 @@ function SearchScreen() {
       )
       return
     }
-    if (outcome === 'blocked') {
-      setDirectionsMessage(
-        `The map could not be opened. ${centre.address ?? centre.name} can be searched elsewhere.`,
-      )
-      return
-    }
-
     setDirectionsMessage(null)
   }
 
   function requestDirections(centre: CentreRecord) {
     if (availabilityOf(centre) === 'closed') {
+      setDirectionsMessage(null)
       setWarningCentreId(centre.id)
       return
     }
@@ -404,8 +417,39 @@ function SearchScreen() {
   }
 
   const warningCentre = warningCentreId ? centresById.get(warningCentreId) : undefined
-  const suggestedCentre = suggestedCentreId ? centresById.get(suggestedCentreId) : undefined
   const atMaximumRadius = radius >= MAX_RADIUS_METERS
+
+  function showPanel(panel: 'filters' | 'results' | 'saved') {
+    setOpenPanel(openPanel === panel ? null : panel)
+    setSelectedCentreId(null)
+    setSuggestionsOpen(false)
+    setSuggestionMessage(null)
+  }
+
+  function selectCentre(centreId: string) {
+    setSelectedCentreId(centreId)
+    setDirectionsMessage(null)
+    setOpenPanel(null)
+    setSuggestionsOpen(false)
+    setSuggestionMessage(null)
+  }
+
+  function showCentreDetails(centreId: string) {
+    setOpenPanel(null)
+    setDirectionsMessage(null)
+    setSuggestionsOpen(false)
+    setSelectedCentreId(null)
+    openCentreDetails(centreId)
+  }
+
+  function changeSuggestionsOpen(open: boolean) {
+    setSuggestionsOpen(open)
+    if (open) {
+      setOpenPanel(null)
+      setSelectedCentreId(null)
+      setSuggestionMessage(null)
+    }
+  }
 
   function bottomBand() {
     if (loadStatus === 'error') {
@@ -429,28 +473,8 @@ function SearchScreen() {
       )
     }
 
-    if (!searchLocation) {
-      return (
-        <div className="search-empty">
-          <svg className="search-empty-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z" />
-            <circle cx="12" cy="10" r="2.5" />
-          </svg>
-          <h2 className="search-empty-title">Find a hawker centre near you</h2>
-          <p className="search-note">
-            Set a search location, or use your device location, to see centres on the map
-            and in this list.
-          </p>
-          <button
-            type="button"
-            className="search-button"
-            onClick={() => setLocationOpen(true)}
-          >
-            Set search location
-          </button>
-        </div>
-      )
-    }
+    if (postalLookupPending) return <p className="search-status" role="status">Finding postal code...</p>
+    if (postalError) return <p className="search-error" role="status">{postalError}</p>
 
     if (results.length === 0) {
       return (
@@ -477,8 +501,8 @@ function SearchScreen() {
         origin={searchLocation}
         availabilityOf={availabilityOf}
         selectedCentreId={selectedCentreId}
-        onSelect={setSelectedCentreId}
-        onOpen={openCentreDetails}
+        onSelect={selectCentre}
+        onOpen={showCentreDetails}
       />
     )
   }
@@ -486,39 +510,49 @@ function SearchScreen() {
   return (
     <main className="search-screen">
       <h1 className="sr-only">Search hawker centres</h1>
-      {/* One surface holds the controls, the map, and the results, and the whole screen
-          scrolls as a single page, so a swipe moves all three together. */}
-      <section className="search-surface" aria-label="Search and results">
+      <section className={`search-surface${suggestionMessage ? ' has-location-feedback' : ''}`} aria-label="Search and results">
+        <CentreMap
+          centres={results}
+          origin={searchLocation}
+          selectedCentreId={selectedCentreId}
+          onSelect={selectCentre}
+          onOpen={showCentreDetails}
+          favouriteIds={favouriteIds}
+          favouritePendingId={favouritePendingId}
+          favouriteError={favouriteError}
+          onToggleFavourite={(centre) => void toggleFavourite(centre)}
+          onDirections={requestDirections}
+        />
         <div className="search-top-band">
+        <div className="search-top-row">
         <LocationBar
           searchText={searchText}
-          onSearchTextChange={setSearchText}
+          onSearchTextChange={(value) => {
+            setSearchText(value)
+            if (value.trim()) setHasSearched(true)
+          }}
+          suggestionsOpen={suggestionsOpen}
+          onSuggestionsOpenChange={changeSuggestionsOpen}
           suggestions={suggestions}
           onSelectSuggestion={handleSelectSuggestion}
-          locationLabel={locationLabel}
-          manualEntry={manualEntry}
-          onManualEntryChange={setManualEntry}
-          onManualSubmit={handleManualSubmit}
-          onUseDeviceLocation={handleUseDeviceLocation}
-          locationOpen={locationOpen}
-          onLocationOpenChange={setLocationOpen}
-          locating={locating}
-          message={locationMessage}
         />
+        <button type="button" className="search-bookmarks" aria-label="Favourite Centres" title="Favourite Centres" aria-expanded={openPanel === 'saved'} onClick={() => showPanel('saved')}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-6-4-6 4z" /></svg>
+        </button>
+        </div>
+        {locationMessage && !hasSearched ? <p className="search-location-notice" role="status">{locationMessage}</p> : null}
+        {locationPrompt ? <div className="search-location-prompt" role="dialog" aria-label="Location access">
+          <p>Use your location to find nearby hawker centres?</p>
+          <div><button type="button" className="search-button" onClick={handleUseDeviceLocation} disabled={locating}>{locating ? 'Finding location...' : 'Enable location'}</button>
+          <button type="button" className="search-button search-button-quiet" onClick={() => setLocationPrompt(false)}>Not now</button></div>
+        </div> : null}
 
-        {data ? (
-          <FavouritesStrip
-            favourites={favourites}
-            centresById={centresById}
-            availabilityOf={availabilityOf}
-            status={favouritesStatus}
-            onOpen={openCentreDetails}
-          />
-        ) : null}
-
-      <div className="search-controls">
-        <details className="search-disclosure">
-          <summary>Filters and date</summary>
+      {openPanel === 'filters' ? <div className="search-controls" id="search-advanced-panel">
+        <h2 className="search-panel-title">Advanced search</h2>
+        <label className="search-field" htmlFor="search-radius">
+          Distance · {radius / 1000} km
+          <input id="search-radius" type="range" min="2" max={MAX_RADIUS_METERS / 1000} step={RADIUS_STEP_METERS / 1000} value={radius / 1000} onChange={(event) => { const next = Number(event.target.value) * 1000; rememberRadiusMeters(next); setRadius(next) }} />
+        </label>
 
           <label className="search-field" htmlFor="search-date">
             Date
@@ -531,101 +565,14 @@ function SearchScreen() {
             />
           </label>
 
-          <label className="search-field" htmlFor="search-sort">
-            Sort by
-            <select
-              id="search-sort"
-              className="search-input"
-              value={sortOrder}
-              onChange={(event) => setSortOrder(event.target.value as SortOrder)}
-            >
-              <option value="distance">Distance</option>
-              <option value="name">Centre name</option>
-              <option value="stalls">Number of stalls</option>
-            </select>
-          </label>
-
-          <label className="search-field" htmlFor="search-availability">
-            Availability
-            <select
-              id="search-availability"
-              className="search-input"
-              value={availabilityFilter}
-              onChange={(event) =>
-                setAvailabilityFilter(event.target.value as 'any' | Availability)
-              }
-            >
-              <option value="any">Any</option>
-              <option value="open">Open</option>
-              <option value="closingSoon">Closing soon</option>
-              <option value="closed">Closed</option>
-              <option value="unavailable">Closure data unavailable</option>
-            </select>
-          </label>
-
-          <label className="search-checkbox">
-            <input
-              type="checkbox"
-              checked={includeClosed}
-              onChange={(event) => setIncludeClosed(event.target.checked)}
-            />
-            Include centres closed on this date
-          </label>
-
-          <p className="search-note">
-            The dataset does not provide a healthier options field, so that filter is not
-            offered.
-          </p>
-        </details>
-
-        <button
-          type="button"
-          className="search-button search-button-quiet"
-          onClick={handleSuggest}
-          disabled={!searchLocation || !data}
-        >
-          Suggest a centre
-        </button>
-      </div>
-
-      {suggestedCentre ? (
-        <div className="search-suggestion" role="status">
-          <p>
-            Suggested {suggestedCentre.name}
-            {searchLocation
-              ? `, ${formatDistance(distanceMeters(searchLocation, suggestedCentre))} away`
-              : ''}
-            .
-          </p>
-          <div className="search-suggestion-actions">
-            <button
-              type="button"
-              className="search-button"
-              onClick={() => openCentreDetails(suggestedCentre.id)}
-            >
-              View this centre
-            </button>
-            <button type="button" className="search-button search-button-quiet" onClick={handleSuggest}>
-              Another suggestion
-            </button>
+          <div className="search-field">
+            <span>Availability</span>
+            <div className="search-availability-toggles">
+              <button type="button" aria-pressed={availabilityFilter === 'open'} onClick={() => setAvailabilityFilter(availabilityFilter === 'open' ? 'any' : 'open')}>Open</button>
+              <button type="button" aria-pressed={availabilityFilter === 'closed'} onClick={() => setAvailabilityFilter(availabilityFilter === 'closed' ? 'any' : 'closed')}>Closed</button>
+            </div>
           </div>
-        </div>
-      ) : null}
-
-      {suggestionMessage ? (
-        <div className="search-suggestion" role="status">
-          <p>{suggestionMessage}</p>
-          {shownSuggestions.length > 0 ? (
-            <button
-              type="button"
-              className="search-button search-button-quiet"
-              onClick={restartSuggestions}
-            >
-              Start the suggestion again
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      </div> : null}
 
       {directionsMessage ? (
         <p className="search-error" role="status">
@@ -634,25 +581,21 @@ function SearchScreen() {
       ) : null}
         </div>
 
-        {searchLocation ? (
-          <CentreMap
-            centres={results}
-            origin={searchLocation}
-            selectedCentreId={selectedCentreId}
-            onSelect={setSelectedCentreId}
-          />
-        ) : (
-          // A quiet placeholder keeps the map band in the layout before a location is set.
-          // The instructions and the action live in the empty state below.
-          <div className="search-map-band search-map-placeholder" aria-hidden="true">
-            <svg className="search-map-placeholder-icon" viewBox="0 0 24 24">
-              <path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z" />
-              <circle cx="12" cy="10" r="2.5" />
-            </svg>
-          </div>
-        )}
-
-        <div className="search-bottom">{bottomBand()}</div>
+        <div className="search-bottom-actions">
+          <button type="button" className="search-button" aria-expanded={openPanel === 'results'} onClick={() => showPanel('results')}>
+            {results.length} Centres Nearby
+          </button>
+          <button type="button" className="search-button" aria-expanded={openPanel === 'filters'} aria-controls="search-advanced-panel" onClick={() => showPanel('filters')}>
+            Advanced Search
+          </button>
+          <button type="button" className="search-button" aria-pressed={selectedCentreId !== null && shownSuggestions.includes(selectedCentreId)} onClick={handleSuggest} disabled={!data}>Suggest Centres</button>
+        </div>
+        {suggestionMessage ? <p className="search-location-feedback" role="status">{suggestionMessage}{shownSuggestions.length > 0 ? <button type="button" onClick={restartSuggestions}>Start again</button> : null}</p> : null}
+        {openPanel === 'saved' ? <div className="search-saved-panel">{data
+          ? <FavouritesStrip favourites={favourites} centresById={centresById} availabilityOf={availabilityOf} status={favouritesStatus} onOpen={showCentreDetails} />
+          : <p className="search-status">{loadStatus === 'error' ? 'Centre details are unavailable.' : 'Loading saved centres...'}</p>
+        }</div> : null}
+        {openPanel === 'results' || (openPanel === null && !suggestionMessage && (!suggestionsOpen || suggestions.length === 0) && (loadStatus !== 'ready' || results.length === 0)) ? <div className="search-bottom">{bottomBand()}</div> : null}
       </section>
 
       {warningCentre ? (

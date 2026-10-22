@@ -51,7 +51,7 @@ function CentreList({
               className="centre-row-details"
               onClick={() => onOpen(centre.id)}
             >
-              Details<span className="sr-only"> for {centre.name}</span>
+              View Details<span className="sr-only"> for {centre.name}</span>
             </button>
           </li>
         )

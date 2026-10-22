@@ -1,4 +1,4 @@
-// The user's saved centres, shown in the top band below the search box.
+// The user's saved centres, shown in the saved centres panel.
 // Favourites store only a centre id and a save time, so the status shown here comes from
 // the current closure data, never from the saved document.
 import type { CentreRecord } from '../../lib/centreData/models'
@@ -28,7 +28,7 @@ function FavouritesStrip({
   return (
     <section className="favourites" aria-labelledby="favourites-title">
       <h2 id="favourites-title" className="search-subtitle">
-        Saved centres
+        Favourite Centres
       </h2>
 
       {status === 'loading' ? (
@@ -45,12 +45,15 @@ function FavouritesStrip({
         <ul className="favourites-list">
           {resolved.map((centre) => (
             <li key={centre.id}>
-              <button type="button" className="favourite-item" onClick={() => onOpen(centre.id)}>
-                <span className="favourite-name">{centre.name}</span>
-                <AvailabilityLabel
-                  availability={availabilityOf(centre)}
-                  className="favourite-status"
-                />
+              <button type="button" className="favourite-item" aria-label={`View Details for ${centre.name}`} onClick={() => onOpen(centre.id)}>
+                <span className="favourite-summary">
+                  <span className="favourite-name">{centre.name}</span>
+                  <AvailabilityLabel
+                    availability={availabilityOf(centre)}
+                    className="favourite-status"
+                  />
+                </span>
+                <span className="favourite-action">View Details</span>
               </button>
             </li>
           ))}

@@ -30,6 +30,10 @@ Component tests use `@testing-library/react` and select the DOM per file with a 
 
 The Search feature reads these values. Restart the dev server after changing any of them.
 
+Complete six digit postal searches use MapTiler geocoding to set the search origin. The same browser key must allow geocoding requests from the app origin. A missing or restricted key leaves postal lookup unavailable while centre name and area search remain usable.
+
+Search starts from S570320 when device location is unavailable. The radius follows the device location when granted, or the selected centre or resolved postal code when the user searches for a new location.
+
 | Name | Where | Purpose |
 | --- | --- | --- |
 | `VITE_USE_REAL_CENTRE_DATA` | `.env.local` | Set to the string `true` to read centres through the Centre Data Endpoint instead of the stub. Anything else, including `false`, keeps the in-repo stub |
@@ -90,7 +94,7 @@ The dataset test uses mocked responses and does not call data.gov.sg. Live API c
 
 - `src/App.tsx` — app composition entry.
 - `src/features/auth/` — sign-in/account creation screen, auth methods, feature styles, and auth imagery.
-- `src/features/search/` — the three band Search screen, its bands, its pure logic in `logic/`, and the shared Centre Details Screen in `centreDetails/`.
+- `src/features/search/` contains the map first Search screen, its nearby results, filters, saved centre panel, pin actions for favourites and directions, pure logic in `logic/`, and the Centre Details Screen in `centreDetails/`.
 - `src/lib/centreData/` — the shared Centre Data Access Module. `models.ts` holds the record types, `http.ts` reads the endpoint, `stub.ts` is the local stand in, and `provider.ts` chooses between them.
 - `src/lib/firebase.ts` — shared Firebase app and Authentication instance.
 - `src/lib/firestore.ts` — Firestore instance, loaded only by features that use it.

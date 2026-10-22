@@ -63,7 +63,7 @@ function CentreDetailsHost({
   return (
     <div
       ref={dialogRef}
-      className="search-overlay"
+      className="search-overlay search-details-overlay"
       role="dialog"
       aria-modal="true"
       aria-label="Centre details"

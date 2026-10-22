@@ -3,13 +3,17 @@
    results and inside the app area. */
 .search-overlay {
   position: absolute;
-  z-index: 30;
+  z-index: 1100;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: var(--space-4);
   background: var(--color-scrim);
+}
+
+.search-details-overlay {
+  padding: 76px var(--space-3);
 }
 
 /* The dialog surface itself. It scrolls inside the available height. */
@@ -28,11 +32,12 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  font-family: var(--font-interface);
 }
 
 .centre-details-photo {
   width: 100%;
-  max-height: 200px;
+  max-height: 140px;
   border-radius: 12px;
   object-fit: cover;
   background: var(--color-clay);
@@ -43,7 +48,7 @@
   grid-template-columns: minmax(96px, auto) 1fr;
   gap: var(--space-2) var(--space-3);
   margin: 0;
-  font-size: 16px;
+  font-size: 1rem;
   line-height: 1.45;
 }
 
@@ -63,7 +68,7 @@
   gap: var(--space-2);
   padding-left: var(--space-6);
   margin: 0;
-  font-size: 16px;
+  font-size: 1rem;
   line-height: 1.45;
 }
 
@@ -87,6 +92,6 @@
   border-radius: 999px;
   margin: 0;
   background: var(--color-paper);
-  font-size: 15px;
+  font-size: 0.875rem;
   font-weight: 600;
 }
