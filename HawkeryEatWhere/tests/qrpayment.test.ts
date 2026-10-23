@@ -72,15 +72,18 @@ test('Feature: scan-qr-payment, Property 5: Voucher failure leaves the entire re
   expect(store.get('u1')).toEqual(before)
 })
 test('Feature: scan-qr-payment, Property 9: Generate CDC QR performs no state mutation', () => {
-  fc.assert(fc.property(fc.string(), fc.integer({ min: 0, max: 100000 }), (input, balance) => {
+  fc.assert(fc.property(fc.string(), fc.integer({ min: 0, max: 100000 }), fc.constantFrom('general' as const, 'supermarket' as const), (input, balance, category) => {
     const before = seed()
     const snapshot = structuredClone(before)
-    const result = cdcDisplayPayload(input, balance)
+    const result = cdcDisplayPayload(input, balance, category)
     if ('payload' in result) expect(result.cents > 0 && result.cents <= balance).toBe(true)
     expect(before).toEqual(snapshot)
   }), { numRuns: 100 })
-  expect(cdcDisplayPayload('1', 100)).toEqual({ cents: 100, payload: 'HEW-CDC-DISPLAY:100' })
-  expect(cdcDisplayPayload('1.01', 100)).toHaveProperty('error')
+  expect(cdcDisplayPayload('1', 100, 'general')).toEqual({ cents: 100, payload: 'HEW-CDC-DISPLAY:general:100' })
+  expect(cdcDisplayPayload('1', 100, 'supermarket')).toEqual({ cents: 100, payload: 'HEW-CDC-DISPLAY:supermarket:100' })
+  expect(decodeMerchantPayload('HEW-CDC-DISPLAY:general:100')).toBeNull()
+  expect(decodeMerchantPayload('HEW-CDC-DISPLAY:supermarket:100')).toBeNull()
+  expect(cdcDisplayPayload('1.01', 100, 'supermarket')).toHaveProperty('error')
 })
 test('expiry warning includes the thirty day boundary and excludes expired balances', () => {
   const wallet = { generalCents: 1, supermarketCents: 1, generalExpiry: 30 * 86400000, supermarketExpiry: -1, householdId: 'demo', simulated: true as const }

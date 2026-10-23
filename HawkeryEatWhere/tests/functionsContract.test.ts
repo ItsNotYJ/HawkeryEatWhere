@@ -3,18 +3,24 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import fc from 'fast-check'
+import { initializeApp, deleteApp, type FirebaseApp } from 'firebase/app'
+import type { CdcQrPayment, CdcQrPreview } from '../src/features/qrpayment/cdcQrPayload'
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
-import { connectAuthEmulator, signInAnonymously, signOut, type Auth } from 'firebase/auth'
+import { connectAuthEmulator, getAuth as getClientAuth, signInWithEmailAndPassword, signInAnonymously, signOut, type Auth } from 'firebase/auth'
 import { connectFunctionsEmulator, getFunctions, httpsCallable, type Functions } from 'firebase/functions'
-import { doc, getDoc, setDoc } from 'firebase/firestore'
+import { deleteDoc, doc, getDoc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore'
 import type { CrossFeatureOperations, OperationResult } from '../src/contract/featureInterfaces'
 let rules: RulesTestEnvironment
 let auth: Auth
 let functions: Functions
 let ops: CrossFeatureOperations
+let merchantApp: FirebaseApp
+let merchantAuth: Auth
+let merchantFunctions: Functions
 const backendRequire = createRequire(resolve('functions/package.json'))
 const backend = backendRequire('./lib/functions/src/qrpayment.js') as typeof import('../functions/src/qrpayment')
 const { getFirestore } = backendRequire('firebase-admin/firestore') as typeof import('firebase-admin/firestore')
+const { getAuth: getAdminAuth } = backendRequire('firebase-admin/auth') as typeof import('firebase-admin/auth')
 beforeAll(async () => {
   vi.stubEnv('VITE_FIREBASE_API_KEY', 'demo-key')
   vi.stubEnv('VITE_FIREBASE_PROJECT_ID', 'demo-hawkeryeatwhere')
@@ -27,15 +33,60 @@ beforeAll(async () => {
   ops = (await import('../src/contract/callable')).callableOperations
   rules = await initializeTestEnvironment({ projectId: 'demo-hawkeryeatwhere', firestore: { host: '127.0.0.1', port: 8080, rules: readFileSync('firestore.rules', 'utf8') } })
   await signInAnonymously(auth)
+  await getAdminAuth().createUser({ uid: 'cdc-main-admin', email: 'admin@email.com', password: 'EmulatorPassword123' })
+  await getAdminAuth().setCustomUserClaims('cdc-main-admin', { cdcMerchant: true })
+  merchantApp = initializeApp({ apiKey: 'demo-key', projectId: 'demo-hawkeryeatwhere' }, 'cdc-merchant-test')
+  merchantAuth = getClientAuth(merchantApp)
+  connectAuthEmulator(merchantAuth, 'http://127.0.0.1:9099', { disableWarnings: true })
+  await signInWithEmailAndPassword(merchantAuth, 'admin@email.com', 'EmulatorPassword123')
+  merchantFunctions = getFunctions(merchantApp)
+  connectFunctionsEmulator(merchantFunctions, '127.0.0.1', 5001)
 }, 30000)
-afterAll(async () => { if (auth) await signOut(auth); if (rules) await rules.cleanup(); vi.unstubAllEnvs() })
+afterAll(async () => { if (auth) await signOut(auth); if (merchantApp) await deleteApp(merchantApp); if (rules) await rules.cleanup(); vi.unstubAllEnvs() })
 const allocation = (generalCents = 0) => ({ generalCents, supermarketCents: 0, voucherCents: 0, otherCents: 0, cashCents: 0 })
-test('wallet link is idempotent, real purchases deduct exact CDC and credit points once', async () => {
-  const link = httpsCallable<void, OperationResult<unknown>>(functions, 'linkHouseholdWallet')
+test('wallet linking creates both balances once and rejects unauthenticated calls', async () => {
+  const link = httpsCallable<unknown, OperationResult<unknown>>(functions, 'linkHouseholdWallet')
+  const links = await Promise.all([link({ uid: 'forged-owner', generalCents: 99999999, supermarketCents: 99999999 }), link()])
+  expect(links.every(response => response.data.ok)).toBe(true)
+  const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+  expect((await owner.collection('wallet').doc('cdc').get()).data()).toMatchObject({ generalCents: 30000, supermarketCents: 30000, simulated: true })
+  expect((await getFirestore().collection('users').doc('forged-owner').collection('wallet').doc('cdc').get()).exists).toBe(false)
+  expect((await owner.collection('walletEvents').get()).size).toBe(1)
+  await owner.collection('wallet').doc('cdc').update({ generalCents: 29900, supermarketCents: 29800 })
+  const stored = (await owner.collection('wallet').doc('cdc').get()).data()!
   expect((await link()).data.ok).toBe(true)
+  expect((await owner.collection('wallet').doc('cdc').get()).data()).toEqual(stored)
+  expect((await owner.collection('walletEvents').get()).size).toBe(1)
+  await signOut(auth)
+  try {
+    expect((await link()).data).toEqual({ ok: false, error: { kind: 'unauthenticated' } })
+  } finally {
+    await signInAnonymously(auth)
+  }
+})
+
+test('wallet unlinking preserves balances, disables spending and relinks without new credits', async () => {
+  const link = httpsCallable<void, OperationResult<unknown>>(functions, 'linkHouseholdWallet')
+  const unlink = httpsCallable<unknown, OperationResult<null>>(functions, 'unlinkHouseholdWallet')
   expect((await link()).data.ok).toBe(true)
   const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+  await owner.collection('wallet').doc('cdc').update({ generalCents: 12500, supermarketCents: 4500 })
+  expect((await unlink({ uid: 'forged-owner' })).data).toEqual({ ok: true, result: null })
+  expect((await unlink()).data.ok).toBe(true)
+  expect((await owner.collection('wallet').doc('cdc').get()).data()).toMatchObject({ generalCents: 12500, supermarketCents: 4500, linked: false })
+  expect(await backend.commitPurchase(auth.currentUser!.uid, { requestId: crypto.randomUUID(), payload: { merchantId: 'm2', amountCents: 100, allocation: allocation(100) } })).toEqual({ ok: false, error: { kind: 'conflict' } })
+  expect((await link()).data.ok).toBe(true)
+  expect((await owner.collection('wallet').doc('cdc').get()).data()).toMatchObject({ generalCents: 12500, supermarketCents: 4500, linked: true })
   expect((await owner.collection('walletEvents').get()).size).toBe(1)
+  await signOut(auth)
+  try { expect((await unlink()).data).toEqual({ ok: false, error: { kind: 'unauthenticated' } }) }
+  finally { await signInAnonymously(auth) }
+})
+
+test('real purchases deduct exact CDC and credit points once', async () => {
+  const link = httpsCallable<void, OperationResult<unknown>>(functions, 'linkHouseholdWallet')
+  expect((await link()).data.ok).toBe(true)
+  const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
   await fc.assert(fc.asyncProperty(fc.integer({ min: 1, max: 100 }), async cents => {
     const before = (await owner.collection('wallet').doc('cdc').get()).data()!
     const pointsBefore = (await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance ?? 0
@@ -52,7 +103,21 @@ test('wallet link is idempotent, real purchases deduct exact CDC and credit poin
       expect((await owner.collection('transactions').doc(first.result.transactionId).get()).exists).toBe(true)
     }
   }), { numRuns: 100 })
+  const spentWallet = (await owner.collection('wallet').doc('cdc').get()).data()!
+  expect((await link()).data.ok).toBe(true)
+  expect((await owner.collection('wallet').doc('cdc').get()).data()).toEqual(spentWallet)
 }, 60000)
+
+test('supermarket purchases deduct both categories and record each delta separately', async () => {
+  const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+  const before = (await owner.collection('wallet').doc('cdc').get()).data()!
+  const result = await ops.commitSimulatedPurchase({ requestId: crypto.randomUUID(), payload: { merchantId: 'm1', amountCents: 350, allocation: { ...allocation(100), supermarketCents: 250 } } })
+  expect(result.ok).toBe(true)
+  const wallet = (await owner.collection('wallet').doc('cdc').get()).data()!
+  expect(wallet.generalCents).toBe(before.generalCents - 100)
+  expect(wallet.supermarketCents).toBe(before.supermarketCents - 250)
+  if (result.ok) expect((await owner.collection('walletEvents').doc(result.result.transactionId).get()).data()).toMatchObject({ generalDeltaCents: -100, supermarketDeltaCents: -250 })
+})
 test('real transaction rolls back all queued writes when progress fails', async () => {
   const owner = getFirestore().collection('users').doc('atomic-owner')
   await fc.assert(fc.asyncProperty(fc.integer({ min: 1, max: 10000 }), async cents => {
@@ -86,12 +151,114 @@ test('owner reads allowed, other user reads and all client writes denied', async
   const owner = rules.authenticatedContext('rules-owner').firestore()
   const other = rules.authenticatedContext('other-owner').firestore()
   const anon = rules.unauthenticatedContext().firestore()
-  for (const suffix of ['wallet/cdc', 'walletEvents/event', 'transactions/txn', 'receipts/txn', 'vouchers/v1']) {
+  for (const suffix of ['wallet/cdc', 'walletEvents/event', 'transactions/txn', 'receipts/txn', 'vouchers/v1', 'cdcQrPayments/active']) {
     const path = `users/rules-owner/${suffix}`
     await rules.withSecurityRulesDisabled(async context => setDoc(doc(context.firestore(), path), { simulated: true }))
     await assertSucceeds(getDoc(doc(owner, path)))
     await assertFails(getDoc(doc(other, path)))
     await assertFails(getDoc(doc(anon, path)))
     await assertFails(setDoc(doc(owner, path), { simulated: true, generalCents: 999999 }))
+    await assertFails(updateDoc(doc(owner, path), { supermarketCents: 999999 }))
+    await assertFails(deleteDoc(doc(owner, path)))
   }
+})
+
+
+const createQr = (amountCents = 500, category = 'general') => httpsCallable<unknown, CdcQrPayment>(functions, 'createCdcQr')({ amountCents, category, uid: 'forged-owner' }).then(r => r.data)
+const redeemQr = (token: string) => httpsCallable<unknown, OperationResult<unknown>>(merchantFunctions, 'redeemCdcQr')({ token, amountCents: 1, uid: 'forged-owner', merchantId: 'm3' }).then(r => r.data)
+
+test('CDC QR uses owner authorization and requires the trusted claim on the dedicated admin account', async () => {
+  await httpsCallable(functions, 'linkHouseholdWallet')()
+  const payment = await createQr()
+  expect(payment).toMatchObject({ amountCents: 500, category: 'general', status: 'pending' })
+  expect(payment.token).toMatch(/^[a-f0-9]{64}$/)
+  expect(payment.expiresAt - Date.now()).toBeGreaterThan(50000)
+  expect(payment.expiresAt - Date.now()).toBeLessThanOrEqual(60000)
+  for (const data of [{ amountCents: 0, category: 'general' }, { amountCents: 0.1, category: 'general' }, { amountCents: 100001, category: 'general' }, { amountCents: 1, category: 'other' }]) {
+    await expect(httpsCallable(functions, 'createCdcQr')(data)).rejects.toMatchObject({ code: 'functions/invalid-argument' })
+  }
+  await expect(httpsCallable(functions, 'inspectCdcQr')({ token: payment.token, email: 'admin@email.com', cdcMerchant: true })).rejects.toMatchObject({ code: 'functions/permission-denied' })
+  await expect(httpsCallable(functions, 'redeemCdcQr')({ token: payment.token })).rejects.toMatchObject({ code: 'functions/permission-denied' })
+  await getAdminAuth().setCustomUserClaims(auth.currentUser!.uid, { cdcMerchant: true })
+  await auth.currentUser!.getIdToken(true)
+  await expect(httpsCallable(functions, 'redeemCdcQr')({ token: payment.token })).rejects.toMatchObject({ code: 'functions/permission-denied' })
+  await getAdminAuth().setCustomUserClaims('cdc-main-admin', {})
+  await expect(redeemQr(payment.token)).rejects.toMatchObject({ code: 'functions/permission-denied' })
+  await getAdminAuth().setCustomUserClaims('cdc-main-admin', { cdcMerchant: true })
+  await expect(httpsCallable(merchantFunctions, 'inspectCdcQr')({ token: 'HEW-CDC-DISPLAY:general:500' })).rejects.toMatchObject({ code: 'functions/invalid-argument' })
+  const preview = (await httpsCallable<unknown, CdcQrPreview>(merchantFunctions, 'inspectCdcQr')({ token: payment.token })).data
+  expect(preview).toEqual({ amountCents: 500, category: 'general', merchantName: 'Uncle Lim Chicken Rice' })
+  expect(await ops.commitSimulatedPurchase({ requestId: `cdcqr_${payment.token}`, payload: { merchantId: 'm2', amountCents: 1, allocation: allocation(1) } })).toEqual({ ok: false, error: { kind: 'validation' } })
+})
+
+test('concurrent merchant redemptions charge once and atomically notify the owner with a receipt and points', async () => {
+  const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+  const payment = await createQr(525)
+  const before = (await owner.collection('wallet').doc('cdc').get()).data()!
+  const points = (await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance ?? 0
+  const listenerDb = rules.authenticatedContext(auth.currentUser!.uid).firestore()
+  let stop = () => {}
+  const notified = new Promise<void>((resolve, reject) => {
+    stop = onSnapshot(doc(listenerDb, `users/${auth.currentUser!.uid}/cdcQrPayments/active`), snapshot => {
+      if (snapshot.data()?.status === 'redeemed') resolve()
+    }, reject)
+  })
+  try {
+    const results = await Promise.all([redeemQr(payment.token), redeemQr(payment.token), redeemQr(payment.token)])
+    expect(results[0].ok).toBe(true)
+    expect(results[1]).toEqual(results[0]); expect(results[2]).toEqual(results[0])
+    await notified
+    const after = (await owner.collection('wallet').doc('cdc').get()).data()!
+    expect(after.generalCents).toBe(before.generalCents - 525)
+    expect(after.supermarketCents).toBe(before.supermarketCents)
+    expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(points + 5)
+    const active = (await owner.collection('cdcQrPayments').doc('active').get()).data()!
+    expect(active.status).toBe('redeemed')
+    expect((await owner.collection('transactions').doc(active.transactionId).get()).data()).toMatchObject({ amountCents: 525, merchantId: 'm2', simulated: true })
+    expect((await owner.collection('receipts').doc(active.transactionId).get()).data()?.cdcAppliedCents).toBe(525)
+    expect((await owner.collection('walletEvents').doc(active.transactionId).get()).data()?.generalDeltaCents).toBe(-525)
+    expect(await redeemQr(payment.token)).toEqual(results[0])
+  } finally { stop() }
+}, 20000)
+
+test('replaced, cancelled, expired, unlinked and overdrawn QR codes cannot spend, supermarket remains separate', async () => {
+  const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+  const first = await createQr()
+  await getFirestore().doc(`cdcQrTokens/${first.token}`).update({ expiresAt: Date.now() + 1000 })
+  const second = await createQr(700)
+  expect(second.expiresAt).toBeGreaterThan(Date.now() + 50000)
+  expect((await owner.collection('cdcQrPayments').doc('active').get()).data()).toMatchObject({ token: second.token, amountCents: 700, expiresAt: second.expiresAt })
+  expect((await redeemQr(first.token)).ok).toBe(false)
+  await httpsCallable(functions, 'cancelCdcQr')({ token: second.token })
+  expect((await redeemQr(second.token)).ok).toBe(false)
+  const expired = await createQr()
+  await getFirestore().doc(`cdcQrTokens/${expired.token}`).update({ expiresAt: 1 })
+  expect((await redeemQr(expired.token)).ok).toBe(false)
+  const unlinked = await createQr()
+  await httpsCallable(functions, 'unlinkHouseholdWallet')()
+  expect((await redeemQr(unlinked.token)).ok).toBe(false)
+  await expect(createQr()).rejects.toMatchObject({ code: 'functions/failed-precondition' })
+  await httpsCallable(functions, 'linkHouseholdWallet')()
+  expect((await redeemQr(unlinked.token)).ok).toBe(false)
+  const overdraw = await createQr(500)
+  const before = (await owner.collection('wallet').doc('cdc').get()).data()!
+  const count = (await owner.collection('transactions').get()).size
+  await owner.collection('wallet').doc('cdc').update({ generalCents: 100 })
+  expect((await redeemQr(overdraw.token)).ok).toBe(false)
+  expect((await owner.collection('transactions').get()).size).toBe(count)
+  expect((await owner.collection('cdcQrPayments').doc('active').get()).data()?.status).toBe('pending')
+  const supermarket = await createQr(300, 'supermarket')
+  expect((await redeemQr(supermarket.token)).ok).toBe(true)
+  expect((await owner.collection('wallet').doc('cdc').get()).data()).toMatchObject({ generalCents: 100, supermarketCents: before.supermarketCents - 300 })
+})
+
+test('CDC tokens are unreadable and unwritable from all clients, owner status allows only its owner read', async () => {
+  const path = `cdcQrTokens/${'a'.repeat(64)}`
+  for (const context of [rules.authenticatedContext(auth.currentUser!.uid), rules.authenticatedContext('cdc-main-admin', { cdcMerchant: true, email: 'admin@email.com' }), rules.unauthenticatedContext()]) {
+    await assertFails(getDoc(doc(context.firestore(), path)))
+    await assertFails(setDoc(doc(context.firestore(), path), { amountCents: 1, uid: auth.currentUser!.uid }))
+  }
+  await signOut(auth)
+  try { await expect(createQr()).rejects.toMatchObject({ code: 'functions/unauthenticated' }) }
+  finally { await signInAnonymously(auth) }
 })

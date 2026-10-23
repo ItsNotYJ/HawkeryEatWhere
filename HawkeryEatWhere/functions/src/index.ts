@@ -16,6 +16,7 @@ import type {
 } from '../../src/contract/featureInterfaces'
 
 export { linkHouseholdWallet, unlinkHouseholdWallet, commitSimulatedPurchase } from './qrpayment'
+export { createCdcQr, cancelCdcQr, inspectCdcQr, redeemCdcQr } from './cdcQr'
 
 // Hawker Points and reward redemption are implemented by the Rewards feature.
 export { awardPoints, deductPoints, redeemReward, initializePoints, recordDiningActivity } from './rewards'

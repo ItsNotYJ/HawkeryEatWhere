@@ -1,6 +1,6 @@
 import { getApps, initializeApp } from 'firebase-admin/app'
 import { getFirestore, Timestamp, type Transaction } from 'firebase-admin/firestore'
-import { onCall } from 'firebase-functions/v2/https'
+import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import type { CommitInput, OperationError, OperationResult, PurchasePayload, PurchaseResult } from '../../src/contract/featureInterfaces'
 import { merchantSeed } from '../../src/features/qrpayment/merchantSeed'
 import { POINTS_PER_SGD, TRANSACTION_LIMIT_CENTS, validateAllocation } from '../../src/features/qrpayment/money'
@@ -64,10 +64,13 @@ export async function commitPurchase(uid: string | undefined, input: CommitInput
       transaction.set(marker, { result })
       return { ok: true, result }
     })
-  } catch { return error('internal') }
+  } catch (reason) { return error(reason instanceof HttpsError && reason.code === 'failed-precondition' ? 'conflict' : 'internal') }
 }
 
-export const commitSimulatedPurchase = onCall<CommitInput<PurchasePayload>>(request => commitPurchase(request.auth?.uid, request.data))
+export const commitSimulatedPurchase = onCall<CommitInput<PurchasePayload>>(request => {
+  if (typeof request.data?.requestId === 'string' && request.data.requestId.startsWith('cdcqr_')) return error('validation')
+  return commitPurchase(request.auth?.uid, request.data)
+})
 
 /** Links one simulated household once per authenticated owner, wallet and credit event are atomic. */
 export const linkHouseholdWallet = onCall(async request => {
@@ -100,7 +103,10 @@ export const unlinkHouseholdWallet = onCall(async request => {
     const walletRef = db.collection('users').doc(uid).collection('wallet').doc('cdc')
     await db.runTransaction(async transaction => {
       const existing = await transaction.get(walletRef)
+      const activeQrRef = db.doc(`users/${uid}/cdcQrPayments/active`)
+      const activeQr = await transaction.get(activeQrRef)
       if (existing.exists) transaction.update(walletRef, { linked: false })
+      if (activeQr.data()?.status === 'pending') transaction.update(activeQrRef, { status: 'cancelled' })
     })
     return { ok: true, result: null }
   } catch { return error('internal') }

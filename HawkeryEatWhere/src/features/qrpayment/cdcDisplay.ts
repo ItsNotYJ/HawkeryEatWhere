@@ -1,8 +1,8 @@
 import { parseSgdToCents } from './money'
-/** Display only payload construction. This module has no mutation or purchase operation dependency. */
-export function cdcDisplayPayload(input: string, availableCents: number): { payload: string; cents: number } | { error: string } {
+/** Builds a category specific display payload from an SGD amount and available cents. Invalid amounts return an error, no records change. */
+export function cdcDisplayPayload(input: string, availableCents: number, category: 'general' | 'supermarket'): { payload: string; cents: number } | { error: string } {
   const parsed = parseSgdToCents(input, Number.MAX_SAFE_INTEGER)
   if (!parsed.ok) return { error: 'Enter a valid amount greater than zero with at most two decimal places.' }
-  if (parsed.cents > availableCents) return { error: 'The proposed amount exceeds the available CDC balance.' }
-  return { cents: parsed.cents, payload: `HEW-CDC-DISPLAY:${parsed.cents}` }
+  if (parsed.cents > availableCents) return { error: 'The amount exceeds the available CDC balance.' }
+  return { cents: parsed.cents, payload: `HEW-CDC-DISPLAY:${category}:${parsed.cents}` }
 }

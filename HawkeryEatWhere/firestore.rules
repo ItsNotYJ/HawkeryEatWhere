@@ -22,6 +22,7 @@ service cloud.firestore {
         && request.resource.data.displayName.size() <= 50;
 
       match /wallet/cdc { allow get: if owns(userId); }
+      match /cdcQrPayments/active { allow get: if owns(userId); }
       match /walletEvents/{eventId} { allow read: if owns(userId); }
       match /transactions/{transactionId} { allow read: if owns(userId); }
       match /receipts/{receiptId} { allow read: if owns(userId); }

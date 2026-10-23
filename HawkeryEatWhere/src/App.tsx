@@ -31,7 +31,7 @@ function App() {
       <p>Loading…</p>
     </div>
   ) : user ? (
-    <HomeScreen />
+    <HomeScreen key={user.uid} />
   ) : (
     <AuthScreen />
   )

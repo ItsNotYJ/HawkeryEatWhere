@@ -22,15 +22,15 @@ The user confirms the merchant, enters an amount, allocates general CDC, superma
 
 The Function revalidates all inputs and owner voucher eligibility. One Firestore transaction writes the wallet deduction and event, purchase, receipt, points and point event, voucher consumption and request marker. Expired CDC cannot be spent. Owner reads are permitted by rules, all client writes remain denied. The progress hook receives the same Firestore transaction. Trails and rewards must provide their progress rules through this hook at integration. Until then no progress is awarded.
 
-Generate CDC QR encodes only a simulated display amount. It has no purchase operation or Firestore write dependency. Displaying it never deducts balances or consumes vouchers.
+CDC QR is a separate screen reached from the wallet. Generate QR explicitly authorizes the selected category and exact amount through a trusted Function. Generation alone does not deduct balances. A merchant must confirm redemption before the atomic purchase transaction commits.
 
 ## Acceptance and checks
 
 Run npm test for the frontend regression and payment suites. Run npm run test:qrpayment for the focused payment checks. Run npm run lint and npm run build for frontend verification. Build the functions workspace before npm run test:firestore, which starts the local Auth, Firestore and Functions emulators.
 
-Acceptance scenarios include unknown merchant rejection, manual fallback, merchant cancellation, nonpositive and fractional cent rejection, category restricted CDC, excessive CDC rejection, summary cancellation without changes, confirmed purchase receipt, exact wallet deduction, points credited once, retry replay without duplicate records, voucher use once, owner isolation, atomic rollback and display QR without a commit.
+Acceptance scenarios include unknown merchant rejection, manual fallback, merchant cancellation, nonpositive and fractional cent rejection, category restricted CDC, excessive CDC rejection, summary cancellation without changes, confirmed purchase receipt, exact wallet deduction, points credited once, retry replay without duplicate records, voucher use once, owner isolation, atomic rollback, QR authorization without deduction, protected merchant access, expired and replaced QR rejection, simultaneous redemption without duplicate charges and live customer completion.
 
-Camera decoding and permissions need final checks on physical mobile Chrome and Safari. Responsive layout, contrast and touch targets require verification after the UI team supplies CSS. The semantic markup includes labels, status messages, native controls and headings.
+Camera decoding and permissions need final checks on physical mobile Chrome and Safari. The CDC merchant and customer screens are checked at mobile widths. Physical camera decoding still requires device verification. The semantic markup includes labels, status messages, native controls and headings.
 
 ## Checkout screens
 
@@ -44,7 +44,7 @@ Confirm payment uses a compact breakdown and a slider. Drag from the left thumb 
 
 ## Receipt, errors and camera recovery
 
-Errors use a modal popup with OK and Escape dismissal. Payment completion opens only a compact receipt, and its top left cross returns Home. The checkout CDC toggle now applies the eligible amount directly, there is no separate amount editor.
+Checkout and camera errors use a modal popup with OK and Escape dismissal. CDC QR amount validation and merchant errors appear inline. Payment completion opens only a compact receipt, and its top left cross returns Home. The checkout CDC toggle now applies the eligible amount directly, there is no separate amount editor.
 
 The scanner owns and cleans up each acquired media stream, including late startup responses. Camera preview autoplays inline and muted. On failure, dismiss the popup and use Start camera to retry. Browser camera permission is required. The camera requires HTTPS or localhost. On Brave, allow Camera in the localhost site settings if the popup reports denied access. Mac privacy settings may also need camera access enabled for Brave.
 
@@ -89,3 +89,32 @@ Unlink CDC Wallet requires confirmation and calls the authenticated unlinkHouseh
 Checkout reads the wallet from the server when confirming the amount, reviewing the purchase and confirming payment. A failed fresh check blocks a new payment until retry. A changed or unlinked balance clears the CDC allocation and returns the user to payment editing before a new commit. An uncertain pending request keeps its original identifier and may still be retried if a wallet read fails, because the backend can replay an already committed result. The backend transaction independently rechecks balances, expiry, eligibility and link status before any new CDC deduction. Stub mode follows the same unlink and relink behavior in memory.
 
 The Functions entry point now exports the implemented purchase handler in place of the prior placeholder. Deploy linkHouseholdWallet, unlinkHouseholdWallet and commitSimulatedPurchase together before using unlinking with persistent payments. No Firestore Rule change is required.
+
+## CDC QR screen
+
+The CDC QR screen has its own wallet style header and back arrow, with no scanner, checkout controls, payment refresh button or duplicate page title. General CDC and Supermarket CDC tabs show their own unexpired balances. Switching categories clears the entered amount and old QR code. The amount label is CDC Amount to Redeem, followed by the currency in parentheses, and the generated code has a centered Show QR Code to Merchant to redeem instruction. The small simulated label remains beside the balance.
+
+Balance Remaining identifies the selected category balance. Input validation runs on every edit and shows an animated message below the input instead of a modal. Generate QR requires a valid positive amount within the available balance. The generated code appears above the input with an outline and its authorized amount. The existing qrcode library renders the opaque server token. Legacy display codes cannot authorize redemption.
+
+
+## Simulated CDC merchant redemption
+
+The existing admin account with email admin@email.com can switch from Home into merchant mode after a trusted administrator grants the cdcMerchant custom claim. The backend checks both the authenticated token claim and the current Firebase Auth account email and claims on every merchant operation. A client supplied email or profile field cannot grant access. Revoking the claim in Auth immediately blocks new merchant operations, even when an old token still contains it.
+
+Merchant mode reuses the normal camera scanner, torch and manual fallback, with a separate CDC token decoder. The admin scans the customer code, reviews its amount and category, then chooses Confirm redemption. General CDC uses the existing simulated Uncle Lim Chicken Rice merchant. Supermarket CDC uses the existing Market Pantry Supermarket merchant. These fixed mappings keep the prototype within the current merchant catalogue. Add merchant onboarding only when distinct merchant accounts are required.
+
+The createCdcQr callable checks the current wallet and writes an opaque token and owner status. Codes expire and hide after one minute. Regenerate QR replaces the old code and starts a fresh one minute authorization, including when the amount is unchanged. Generating a new code invalidates the prior code for that account. Editing the amount, switching category or leaving the mounted page attempts cancellation. Network failure may prevent cancellation, so the server always enforces expiry and current authorization. Unlinking cancels a pending code atomically, and relinking does not restore that code.
+
+The inspectCdcQr callable reveals only the authorized amount, category and simulated merchant to the admin. The redeemCdcQr callable derives the owner and allocation from trusted records. It uses the existing atomic purchase transaction and a reserved request identifier. Concurrent scans and retries return the committed result without another deduction. Wallet, history, receipt, points and customer completion status update together. Rejected payments change none of those records. The owner listens to the protected active status document, hides the consumed QR and shows a cheerful success banner with confetti. Reduced motion disables confetti and entrance animation. Keep the customer QR page open for live feedback.
+
+The cdcQrTokens collection is inaccessible to all clients. Only the owner can read the active cdcQrPayments status under their user record. Clients cannot write either collection. Only one pending authorization is active per account. Token cleanup and official CDC integration remain outside the prototype scope. This flow requires real Functions mode and deployed rules, the temporary local stub does not support payments between devices.
+
+## Merchant deployment and account setup
+
+Build the Functions workspace, then deploy createCdcQr, cancelCdcQr, inspectCdcQr and redeemCdcQr. Redeploy commitSimulatedPurchase and unlinkHouseholdWallet for reserved request identifiers and pending QR cancellation. Deploy firestore.rules for owner status reads. Keep VITE_USE_REAL_FUNCTIONS set to true for this flow.
+
+Use trusted Firebase Admin application default credentials for the setup script in functions/scripts/set-cdc-merchant.cjs. Pass the intended Firebase project ID as its only argument. The script requires an existing enabled admin@email.com account, preserves other custom claims and grants cdcMerchant. It never creates an account or sets a password. Keep all administrator credentials outside the repository and outside browser environment variables. Firebase CLI sign in alone does not configure Admin SDK application default credentials.
+
+After granting access, sign out and sign in again as admin@email.com. The Home screen then offers Switch to merchant mode. Return to user mode uses the standard back arrow. Test with a separate user session or device, authorize a small amount, scan it from merchant mode and confirm redemption. Verify the customer banner, category balance and wallet history. Retrying the same redemption must not deduct again.
+
+A new status listener ignores cached older codes until Firestore confirms the server state. Notifications from a previous generation cannot clear a new code or display a false replacement warning. A code replaced from another active session still becomes unavailable. Deploy the updated createCdcQr callable to apply the one minute server expiry.
