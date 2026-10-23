@@ -1,0 +1,185 @@
+// @vitest-environment happy-dom
+// Centre Details Screen tests. Property 10 covers rendering of available fields and the
+// omission of absent ones. The example tests cover the actions and the failure paths.
+import fc from 'fast-check'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+import type {
+  CentreRecord,
+  ClosurePeriod,
+  ClosureRecord,
+  DatasetSource,
+} from '../src/lib/centreData/models'
+import CentreDetailsScreen, {
+  type CentreDetailsProps,
+} from '../src/features/search/centreDetails/CentreDetailsScreen'
+
+afterEach(cleanup)
+
+const centre: CentreRecord = {
+  id: 'nea_1',
+  name: 'Amoy Street Food Centre',
+  address: '7 Maxwell Road, Singapore 069111',
+  postalCode: '069111',
+  latitude: 1.2799,
+  longitude: 103.8469,
+  centreType: 'hawker centre',
+  stallCount: 132,
+  status: 'Existing',
+  photoUrl: null,
+}
+
+const source: DatasetSource = {
+  datasetId: 'd_test',
+  url: 'https://data.gov.sg/datasets/d_test/view',
+  lastUpdatedAt: '2026-10-18T00:00:00.000Z',
+  fetchedAt: '2026-10-19T00:00:00.000Z',
+}
+
+function props(overrides: Partial<CentreDetailsProps> = {}): CentreDetailsProps {
+  return {
+    centre,
+    closure: undefined,
+    availability: 'open',
+    source,
+    selectedDate: '2026-10-19',
+    searchLocation: { latitude: 1.28, longitude: 103.84 },
+    isFavourite: false,
+    favouritePending: false,
+    favouriteError: null,
+    onBack: vi.fn(),
+    onDirections: vi.fn(),
+    onToggleFavourite: vi.fn(),
+    ...overrides,
+  }
+}
+
+test('Property 10: the render shows available fields and never fabricates missing ones', () => {
+  // Feature: search, Property 10: Centre Details render shows available fields and never fabricates missing ones
+  // Validates: Requirements 7.2, 7.3, 7.5, 9.7
+  const centreArb: fc.Arbitrary<CentreRecord> = fc.record({
+    id: fc.uuid(),
+    name: fc.stringMatching(/^[A-Za-z0-9 ]{1,20}$/),
+    address: fc.option(fc.stringMatching(/^[A-Za-z0-9 ]{1,30}$/), { nil: null }),
+    postalCode: fc.option(fc.stringMatching(/^\d{6}$/), { nil: null }),
+    latitude: fc.constant(1.28),
+    longitude: fc.constant(103.84),
+    centreType: fc.constant('hawker centre' as const),
+    stallCount: fc.option(fc.nat(400), { nil: null }),
+    status: fc.constant(null),
+    photoUrl: fc.option(fc.webUrl(), { nil: null }),
+  })
+
+  fc.assert(
+    fc.property(centreArb, fc.boolean(), (generated, closed) => {
+      cleanup()
+
+      const period: ClosurePeriod = {
+        id: 'p1',
+        startDate: '2026-10-19',
+        endDate: '2026-10-21',
+        reason: 'cleaning',
+        remarks: null,
+      }
+      const closure: ClosureRecord = {
+        name: generated.name,
+        address: 'Address',
+        postalCode: generated.postalCode,
+        periods: [period],
+        hasUnconfirmedDates: false,
+      }
+
+      render(
+        <CentreDetailsScreen
+          {...props({
+            centre: generated,
+            closure,
+            availability: closed ? 'closed' : 'closingSoon',
+          })}
+        />,
+      )
+
+      const text = document.body.textContent ?? ''
+      expect(text).toContain(generated.name)
+      expect(text).toContain('2026-10-19 to 2026-10-21')
+      expect(text).toContain('Cleaning')
+      expect(text).toContain(source.lastUpdatedAt.slice(0, 10))
+
+      // An absent optional field is omitted, never replaced by a placeholder.
+      if (generated.address) expect(text).toContain(generated.address)
+      expect(text.includes('Address')).toBe(Boolean(generated.address))
+
+      expect(text.includes('Stalls')).toBe(generated.stallCount !== null)
+      if (generated.stallCount !== null) expect(text).toContain(String(generated.stallCount))
+
+      expect(document.querySelector('img') !== null).toBe(Boolean(generated.photoUrl))
+    }),
+    { numRuns: 100 },
+  )
+})
+
+test('the screen offers directions and a favourite toggle', () => {
+  const onDirections = vi.fn()
+  const onToggleFavourite = vi.fn()
+
+  render(<CentreDetailsScreen {...props({ onDirections, onToggleFavourite })} />)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Directions' }))
+  expect(onDirections).toHaveBeenCalledTimes(1)
+
+  const toggle = screen.getByRole('button', { name: 'Save this centre' })
+  expect(toggle.getAttribute('aria-pressed')).toBe('false')
+  fireEvent.click(toggle)
+  expect(onToggleFavourite).toHaveBeenCalledTimes(1)
+})
+
+test('a saved centre shows the remove action and a pending write disables it', () => {
+  render(<CentreDetailsScreen {...props({ isFavourite: true, favouritePending: true })} />)
+
+  const toggle = screen.getByRole('button', { name: 'Saving...' })
+  expect(toggle.getAttribute('aria-pressed')).toBe('true')
+  expect((toggle as HTMLButtonElement).disabled).toBe(true)
+})
+
+test('the back action returns to the previous screen', () => {
+  const onBack = vi.fn()
+  render(<CentreDetailsScreen {...props({ onBack })} />)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Back to results' }))
+  expect(onBack).toHaveBeenCalledTimes(1)
+})
+
+test('a centre with no closure record states that none is recorded', () => {
+  render(<CentreDetailsScreen {...props()} />)
+
+  expect(screen.getByText(/No scheduled closure is recorded/)).toBeTruthy()
+  expect(screen.getByText('Open on 2026-10-19', { exact: false })).toBeTruthy()
+})
+
+test('an unconfirmed period is described without inventing the missing date', () => {
+  render(
+    <CentreDetailsScreen
+      {...props({
+        availability: 'unavailable',
+        closure: {
+          name: centre.name,
+          address: '7 Maxwell Road',
+          postalCode: '069111',
+          periods: [
+            { id: 'p1', startDate: '2026-10-19', endDate: null, reason: 'otherWorks', remarks: null },
+          ],
+          hasUnconfirmedDates: true,
+        },
+      })}
+    />,
+  )
+
+  expect(screen.getByText(/end date not confirmed/)).toBeTruthy()
+  expect(screen.getByText(/not confirmed every date/)).toBeTruthy()
+})
+
+test('a failed favourite write is announced next to the action', () => {
+  render(<CentreDetailsScreen {...props({ favouriteError: 'This centre could not be saved.' })} />)
+
+  expect(screen.getByRole('status').textContent).toContain('could not be saved')
+})
