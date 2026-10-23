@@ -608,6 +608,11 @@
 .search-pin-error { color: var(--color-chilli); font-weight: 600; }
 .search-map .search-centre-marker { display: grid; place-items: center; border: 2px solid var(--color-paper); border-radius: 12px; background: var(--color-chilli); box-shadow: 0 3px 9px rgb(41 37 31 / 28%); }
 .search-map .search-centre-marker.is-selected { background: var(--color-pandan); outline: 3px solid var(--color-paper); }
+.search-map .search-device-marker { display: grid; place-items: center; border: 3px solid var(--color-paper); border-radius: 50%; background: var(--color-pandan); box-shadow: 0 0 0 5px rgb(45 102 71 / 25%); }
+.search-device-marker span { width: 6px; height: 6px; border-radius: 50%; background: var(--color-paper); }
+.search-location-focus { position: absolute; z-index: 900; right: 12px; bottom: 72px; display: grid; width: 44px; height: 44px; place-items: center; border: 1px solid var(--color-pandan); border-radius: 50%; background: var(--color-paper); color: var(--color-pandan); box-shadow: 0 3px 12px rgb(41 37 31 / 18%); cursor: pointer; }
+.search-location-focus svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; }
+.search-location-focus:disabled { opacity: 0.5; cursor: default; }
 .search-centre-marker svg { width: 23px; height: 23px; fill: none; stroke: var(--color-paper); stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; }
 .search-bookmarks { display: grid; width: 48px; height: 48px; flex: 0 0 48px; place-items: center; border: 1px solid var(--color-clay); border-radius: 50%; background: var(--color-paper); color: var(--color-pandan); box-shadow: 0 3px 12px rgb(41 37 31 / 18%); cursor: pointer; }
 .search-bookmarks[aria-expanded="true"] { background: var(--color-pandan); color: var(--color-paper); }

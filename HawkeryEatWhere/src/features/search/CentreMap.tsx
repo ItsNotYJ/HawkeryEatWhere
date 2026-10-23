@@ -17,7 +17,9 @@ const ATTRIBUTION =
 export type CentreMapProps = {
   centres: CentreRecord[]
   origin: Coordinates
+  deviceLocation?: Coordinates | null
   selectedCentreId: string | null
+  onDeselect: () => void
   onSelect: (centreId: string) => void
   onOpen: (centreId: string) => void
   favouriteIds: Set<string>
@@ -27,9 +29,10 @@ export type CentreMapProps = {
   onDirections: (centre: CentreRecord) => void
 }
 
-function CentreMap({ centres, origin, selectedCentreId, onSelect, onOpen, favouriteIds, favouritePendingId, favouriteError, onToggleFavourite, onDirections }: CentreMapProps) {
+function CentreMap({ centres, origin, deviceLocation, selectedCentreId, onDeselect, onSelect, onOpen, favouriteIds, favouritePendingId, favouriteError, onToggleFavourite, onDirections }: CentreMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<L.Map | null>(null)
+  const focusedPin = useRef<{ id: string; location: L.LatLngExpression; zoom: number } | null>(null)
   const [tilesUnavailable, setTilesUnavailable] = useState(!MAPTILER_KEY)
 
   // Create the map once. The view is set by the recentre effect below, so this effect
@@ -61,22 +64,60 @@ function CentreMap({ centres, origin, selectedCentreId, onSelect, onOpen, favour
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
+    focusedPin.current = null
     map.setView([origin.latitude, origin.longitude], 12)
   }, [origin.latitude, origin.longitude])
 
   useEffect(() => {
     const map = mapRef.current
     const centre = centres.find((item) => item.id === selectedCentreId)
-    if (!map || !centre) return
+    if (!map) return
+    const options = {
+      animate: !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+      duration: 0.45,
+    }
+    if (!centre) {
+      if (focusedPin.current) {
+        map.flyTo(focusedPin.current.location, focusedPin.current.zoom, options)
+        focusedPin.current = null
+      }
+      return
+    }
+    if (focusedPin.current?.id !== centre.id) {
+      focusedPin.current = {
+        id: centre.id,
+        location: [centre.latitude, centre.longitude],
+        zoom: focusedPin.current?.zoom ?? Math.min(map.getZoom(), 15),
+      }
+    }
     const zoom = Math.max(map.getZoom(), 16)
     const point = map.project([centre.latitude, centre.longitude], zoom)
     // Place the pin below centre so its details have room above it.
     const focus = map.unproject(point.subtract([0, map.getSize().y / 6]), zoom)
-    map.flyTo(focus, zoom, {
-      animate: !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
-      duration: 0.45,
-    })
+    map.flyTo(focus, zoom, options)
   }, [centres, selectedCentreId])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    map.on('click', onDeselect)
+    return () => { map.off('click', onDeselect) }
+  }, [onDeselect])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !deviceLocation) return
+    const icon = L.divIcon({
+      className: 'search-device-marker',
+      html: '<span role="img" aria-label="Your location"></span>',
+      iconSize: [24, 24],
+      iconAnchor: [12, 12],
+    })
+    const marker = L.marker([deviceLocation.latitude, deviceLocation.longitude], {
+      icon, title: 'Your location', keyboard: false, interactive: false,
+    }).addTo(map)
+    return () => { marker.remove() }
+  }, [deviceLocation])
 
   // Redraw markers for the current set and selection.
   useEffect(() => {
@@ -149,6 +190,24 @@ function CentreMap({ centres, origin, selectedCentreId, onSelect, onOpen, favour
         role="img"
         aria-label={`Map of ${centres.length} hawker centres near your search location`}
       />
+      <button
+        type="button"
+        className="search-location-focus"
+        aria-label="Focus on current location"
+        title={deviceLocation ? 'Focus on current location' : 'Enable device location to focus the map'}
+        disabled={!deviceLocation}
+        onClick={() => {
+          if (!deviceLocation || !mapRef.current) return
+          focusedPin.current = null
+          onDeselect()
+          mapRef.current.flyTo([deviceLocation.latitude, deviceLocation.longitude], 16, {
+            animate: !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+            duration: 0.45,
+          })
+        }}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" /><path d="M12 2v3m0 14v3M2 12h3m14 0h3" /></svg>
+      </button>
       {tilesUnavailable ? (
         <p className="search-status search-map-status" role="status">
           {MAPTILER_KEY

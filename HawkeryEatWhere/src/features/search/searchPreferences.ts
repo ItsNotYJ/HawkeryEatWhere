@@ -2,7 +2,7 @@
 // The chosen radius lasts for the signed in session, so switching tabs does not throw away
 // a radius the user already widened. A page reload starts a new session at the default.
 export const DEFAULT_RADIUS_METERS = 8000
-export const RADIUS_STEP_METERS = 2000
+export const RADIUS_STEP_METERS = 4000
 export const MAX_RADIUS_METERS = 40000
 
 let radiusMeters = DEFAULT_RADIUS_METERS

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Search screen tests against the in-repo stub data. The map is mocked, because Leaflet
 // draws DOM the assertions do not need, and the screen is what these tests cover.
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Timestamp } from 'firebase/firestore'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { CentreRecord } from '../src/lib/centreData/models'
@@ -9,10 +9,11 @@ import FavouritesStrip from '../src/features/search/FavouritesStrip'
 import SearchScreen from '../src/features/search/SearchScreen'
 import { resetDeviceLocationSession } from '../src/features/search/locationSession'
 import { resetSearchPreferences } from '../src/features/search/searchPreferences'
+import type { CentreMapProps } from '../src/features/search/CentreMap'
 
 vi.mock('../src/features/search/CentreMap', () => ({
-  default: ({ centres, origin, selectedCentreId }: { centres: unknown[]; origin: { latitude: number; longitude: number }; selectedCentreId: string | null }) => (
-    <div data-testid="map" data-count={String(centres.length)} data-latitude={origin.latitude} data-longitude={origin.longitude} data-selected={selectedCentreId ?? ''} />
+  default: ({ centres, origin, deviceLocation, selectedCentreId }: CentreMapProps) => (
+    <div data-testid="map" data-count={String(centres.length)} data-latitude={origin.latitude} data-longitude={origin.longitude} data-device-latitude={deviceLocation?.latitude ?? ''} data-selected={selectedCentreId ?? ''} />
   ),
 }))
 
@@ -77,6 +78,23 @@ test('lists the centres within the radius and keeps the map in step', async () =
   await waitFor(() => expect(screen.getByTestId('map').getAttribute('data-count')).toBe('3'))
 })
 
+test('device updates move the user pin and radius origin after a search and stop on unmount', async () => {
+  const watchPosition = vi.fn<Geolocation['watchPosition']>(() => 7)
+  const clearWatch = vi.fn()
+  Object.assign(navigator.geolocation, { watchPosition, clearWatch })
+  const view = render(<SearchScreen />)
+  await waitFor(() => expect(watchPosition).toHaveBeenCalledTimes(1))
+  expect(screen.getByTestId('map').getAttribute('data-device-latitude')).toBe('1.28')
+  fireEvent.change(screen.getByLabelText('Search centres'), { target: { value: 'max' } })
+  fireEvent.click(await screen.findByRole('option', { name: /Maxwell Food Centre/ }))
+  const update = watchPosition.mock.calls[0][0]
+  act(() => update({ coords: { latitude: 1.29, longitude: 103.85 } } as GeolocationPosition))
+  expect(screen.getByTestId('map').getAttribute('data-device-latitude')).toBe('1.29')
+  expect(screen.getByTestId('map').getAttribute('data-latitude')).toBe('1.29')
+  view.unmount()
+  expect(clearWatch).toHaveBeenCalledWith(7)
+})
+
 test('a search term narrows the list and the map together', async () => {
   render(<SearchScreen />)
   fireEvent.click(screen.getByRole('button', { name: /Centres Nearby/ }))
@@ -119,7 +137,7 @@ test('no matches show an explicit message and one radius increase', async () => 
 
   // The radius grew, so no centre gains a match for the same term, but the control moved
   // one step and the criteria are unchanged.
-  expect(screen.getByRole('button', { name: 'Increase the search radius to 12 km' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Increase the search radius to 16 km' })).toBeTruthy()
 })
 
 test('each increase adds one step and keeps the widened radius for the session', async () => {
@@ -131,8 +149,12 @@ test('each increase adds one step and keeps the widened radius for the session',
   fireEvent.click(screen.getByRole('button', { name: /Increase the search radius/ }))
   fireEvent.click(screen.getByRole('button', { name: /Increase the search radius/ }))
 
-  // Eight, then ten, then twelve kilometres, so a second press never falls back a step.
-  expect(screen.getByRole('button', { name: 'Increase the search radius to 14 km' })).toBeTruthy()
+  // Eight, then twelve, then sixteen kilometres, so a second press never falls back a step.
+  expect(screen.getByRole('button', { name: 'Increase the search radius to 20 km' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Advanced Search' }))
+  const slider = screen.getByRole('slider') as HTMLInputElement
+  expect(slider.min).toBe('4')
+  expect(slider.step).toBe('4')
   expect((screen.getByLabelText('Search centres') as HTMLInputElement).value).toBe('zzzz')
 
   // Leaving the tab and returning starts from the radius already chosen.
@@ -143,7 +165,7 @@ test('each increase adds one step and keeps the widened radius for the session',
 
   fireEvent.change(screen.getByLabelText('Search centres'), { target: { value: 'zzzz' } })
 
-  expect(screen.getByRole('button', { name: 'Increase the search radius to 14 km' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Increase the search radius to 20 km' })).toBeTruthy()
 })
 
 test('typing offers matching centres and choosing one applies it', async () => {
@@ -162,7 +184,7 @@ test('typing offers matching centres and choosing one applies it', async () => {
   expect(input.value).toBe('Maxwell Food Centre')
   expect(screen.queryByRole('listbox')).toBeNull()
   expect(screen.getByTestId('map').getAttribute('data-count')).toBe('1')
-  expect(screen.getByTestId('map').getAttribute('data-latitude')).toBe('1.2803')
+  expect(screen.getByTestId('map').getAttribute('data-latitude')).toBe('1.28')
 })
 
 
@@ -184,7 +206,8 @@ test('suggestions work with the S570320 fallback location', async () => {
 
   fireEvent.change(screen.getByLabelText('Search centres'), { target: { value: 'max' } })
 
-  expect(await screen.findByRole('option', { name: /Maxwell Food Centre/ })).toBeTruthy()
+  fireEvent.click(await screen.findByRole('option', { name: /Maxwell Food Centre/ }))
+  expect(screen.getByTestId('map').getAttribute('data-latitude')).toBe('1.351981448354207')
 })
 
 test('a short term offers no suggestions', async () => {
@@ -279,6 +302,7 @@ test('a denied device location keeps search available', async () => {
   fireEvent.click(screen.getByRole('button', { name: /Centres Nearby/ }))
 
   const notice = await screen.findByText(/Device location is unavailable/)
+  expect(screen.getByTestId('map').getAttribute('data-device-latitude')).toBe('')
   expect(notice.closest('.search-top-band')).toBeTruthy()
   expect(screen.queryByText(/Searching near/)).toBeNull()
   fireEvent.change(screen.getByLabelText('Search centres'), { target: { value: 'maxwell' } })
@@ -334,18 +358,19 @@ test('opening search surfaces closes the previous surface', async () => {
   expect(screen.getByRole('button', { name: 'Suggest Centres' }).getAttribute('aria-pressed')).toBe('true')
 })
 
-test('a postal code becomes the radius origin instead of filtering centre postcodes', async () => {
-  vi.stubEnv('VITE_MAPTILER_KEY', 'test-key')
-  const geocode = vi.fn(async () => Response.json({
-    features: [{ place_name: 'Singapore 794453', center: [103.845, 1.28] }],
-  }))
-  vi.stubGlobal('fetch', geocode)
+test.each(['granted', 'denied'])('postal searches keep the fixed radius origin with permission %s', async (state) => {
+  Object.defineProperty(navigator, 'permissions', {
+    configurable: true,
+    value: { query: async () => ({ state }) },
+  })
   render(<SearchScreen />)
-  fireEvent.click(screen.getByRole('button', { name: /Centres Nearby/ }))
-  await screen.findByText('Maxwell Food Centre')
-
-  fireEvent.change(screen.getByLabelText('Search centres'), { target: { value: '794453' } })
-  await waitFor(() => expect(screen.getByTestId('map').getAttribute('data-latitude')).toBe('1.28'))
-  await waitFor(() => expect(screen.getByTestId('map').getAttribute('data-count')).toBe('3'))
-  expect(geocode).toHaveBeenCalledTimes(1)
+  await waitFor(() => expect(screen.getByTestId('map').getAttribute('data-latitude')).toBe(
+    state === 'granted' ? '1.28' : '1.351981448354207',
+  ))
+  fireEvent.change(screen.getByLabelText('Search centres'), { target: { value: 'S069184' } })
+  await waitFor(() => expect(screen.queryByText('Loading hawker centres...')).toBeNull())
+  expect(screen.getByTestId('map').getAttribute('data-latitude')).toBe(
+    state === 'granted' ? '1.28' : '1.351981448354207',
+  )
+  expect(screen.getByTestId('map').getAttribute('data-count')).toBe(state === 'granted' ? '1' : '0')
 })

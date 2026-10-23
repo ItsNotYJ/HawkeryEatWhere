@@ -3,8 +3,60 @@
 // so this is the only place where Leaflet itself is mounted and torn down.
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+import { useState } from 'react'
+import type { CentreMapProps } from '../src/features/search/CentreMap'
 
 afterEach(cleanup)
+
+test('device pin follows coordinates and background taps zoom out around the selected centre', async () => {
+  vi.stubEnv('VITE_MAPTILER_KEY', '')
+  vi.resetModules()
+  const L = await import('leaflet')
+  const flyTo = vi.spyOn(L.Map.prototype, 'flyTo').mockImplementation(function (this: L.Map, location, zoom) {
+    return this.setView(location, zoom)
+  })
+  const { default: CentreMap } = await import('../src/features/search/CentreMap')
+  const centre = {
+    id: 'nea_1', name: 'Amoy Street Food Centre', address: null, postalCode: '069111',
+    latitude: 1.2799, longitude: 103.8469, centreType: 'hawker centre',
+    stallCount: null, status: null, photoUrl: null,
+  }
+  function SearchMap({ deviceLocation }: Pick<CentreMapProps, 'deviceLocation'>) {
+    const [selectedCentreId, select] = useState<string | null>(null)
+    return <CentreMap centres={[centre]} origin={{ latitude: 1.28, longitude: 103.845 }}
+      deviceLocation={deviceLocation} selectedCentreId={selectedCentreId}
+      onSelect={select} onDeselect={() => select(null)} onOpen={() => {}}
+      favouriteIds={new Set()} favouritePendingId={null} favouriteError={null}
+      onToggleFavourite={() => {}} onDirections={() => {}} />
+  }
+  const view = render(<SearchMap />)
+  expect((view.getByRole('button', { name: 'Focus on current location' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(view.container.querySelector('.search-device-marker')).toBeNull()
+  view.rerender(<SearchMap deviceLocation={{ latitude: 1.28, longitude: 103.845 }} />)
+  expect(view.container.querySelectorAll('.search-device-marker')).toHaveLength(1)
+  expect(view.container.querySelector('[title="Your location"]')).toBeTruthy()
+  const marker = vi.spyOn(L.Marker.prototype, 'addTo')
+  view.rerender(<SearchMap deviceLocation={{ latitude: 1.29, longitude: 103.85 }} />)
+  expect(marker.mock.contexts.find((item) => item.options.title === 'Your location')?.getLatLng()).toEqual(L.latLng(1.29, 103.85))
+  expect(view.container.querySelectorAll('.search-device-marker')).toHaveLength(1)
+  fireEvent.click(view.container.querySelector('.search-centre-marker')!)
+  expect(flyTo.mock.calls.at(-1)?.[1]).toBe(16)
+  expect(view.container.querySelector('.is-selected')).toBeTruthy()
+  fireEvent.click(view.container.querySelector('.leaflet-container')!)
+  expect(flyTo).toHaveBeenLastCalledWith([centre.latitude, centre.longitude], 12, expect.anything())
+  expect(view.container.querySelector('.is-selected')).toBeNull()
+  expect(view.container.querySelector('.leaflet-popup')).toBeNull()
+  fireEvent.click(view.container.querySelector('.search-centre-marker')!)
+  fireEvent.click(view.getByRole('button', { name: 'Focus on current location' }))
+  expect(flyTo).toHaveBeenLastCalledWith([1.29, 103.85], 16, expect.anything())
+  expect(view.container.querySelector('.is-selected')).toBeNull()
+  view.rerender(<SearchMap deviceLocation={null} />)
+  expect(view.container.querySelector('.search-device-marker')).toBeNull()
+  view.unmount()
+  marker.mockRestore()
+  flyTo.mockRestore()
+  vi.unstubAllEnvs()
+})
 
 test('centre pins remain visible without a tile key', async () => {
   vi.stubEnv('VITE_MAPTILER_KEY', '')
@@ -27,6 +79,7 @@ test('centre pins remain visible without a tile key', async () => {
       }]}
       origin={{ latitude: 1.28, longitude: 103.845 }}
       selectedCentreId="nea_1"
+      onDeselect={() => {}}
       onSelect={() => {}}
       onOpen={onOpen}
       favouriteIds={new Set()}
@@ -84,6 +137,7 @@ test('the map mounts and unmounts Leaflet when a tile key is configured', async 
       ]}
       origin={{ latitude: 1.28, longitude: 103.845 }}
       selectedCentreId={null}
+      onDeselect={() => {}}
       onSelect={() => {}}
       onOpen={() => {}}
       favouriteIds={new Set()}

@@ -31,7 +31,6 @@ import { matchesSearch } from './logic/search'
 import { sortCentres } from './logic/sort'
 import { nextSuggestion } from './logic/suggestion'
 import { suggestCentres } from './logic/suggestions'
-import { lookupPostalCode } from './postalLookup'
 import {
   currentRadiusMeters,
   MAX_RADIUS_METERS,
@@ -63,7 +62,8 @@ function SearchScreen() {
   const [errorKind, setErrorKind] = useState<CentreDataErrorKind | null>(null)
   const [attempt, setAttempt] = useState(0)
 
-  const [searchLocation, setSearchLocation] = useState<Coordinates>(() => cachedDeviceLocation() ?? DEFAULT_LOCATION)
+  const [deviceLocation, setDeviceLocation] = useState<Coordinates | null>(cachedDeviceLocation)
+  const searchLocation = deviceLocation ?? DEFAULT_LOCATION
   const [openPanel, setOpenPanel] = useState<'filters' | 'results' | 'saved' | null>(null)
   const [locationPrompt, setLocationPrompt] = useState(false)
   const [locating, setLocating] = useState(false)
@@ -72,9 +72,6 @@ function SearchScreen() {
   const [searchText, setSearchText] = useState('')
   const [hasSearched, setHasSearched] = useState(false)
   const [suggestionsOpen, setSuggestionsOpen] = useState(false)
-  const [resolvedPostal, setResolvedPostal] = useState<string | null>(null)
-  const [postalLookupPending, setPostalLookupPending] = useState(false)
-  const [postalError, setPostalError] = useState<string | null>(null)
   // The radius survives a remount, so widening it and then switching tabs keeps it.
   const [radius, setRadius] = useState(() => currentRadiusMeters())
   const [selectedDate, setSelectedDate] = useState(() => todayIso())
@@ -126,7 +123,7 @@ function SearchScreen() {
       if (!active) return
       if (permission.state === 'granted') handleUseDeviceLocation()
       else {
-        setSearchLocation(DEFAULT_LOCATION)
+        setDeviceLocation(null)
         if (permission.state === 'prompt') setLocationPrompt(true)
         else setLocationMessage('Device location is unavailable. Search for a hawker centre instead.')
       }
@@ -135,6 +132,17 @@ function SearchScreen() {
     })
     return () => { active = false }
   }, [])
+
+  const hasDeviceLocation = deviceLocation !== null
+  useEffect(() => {
+    if (!hasDeviceLocation || !navigator.geolocation?.watchPosition) return
+    const watch = navigator.geolocation.watchPosition(
+      ({ coords }) => setDeviceLocation({ latitude: coords.latitude, longitude: coords.longitude }),
+      (error) => { if (error.code === 1) setDeviceLocation(null) },
+      { enableHighAccuracy: false, maximumAge: 60000, timeout: 10000 },
+    )
+    return () => navigator.geolocation.clearWatch(watch)
+  }, [hasDeviceLocation])
 
   // Load saved centre ids for the top band. The status shown next to each one comes from
   // the closure data, never from the saved document itself.
@@ -161,51 +169,6 @@ function SearchScreen() {
     () => new Map((data?.centres ?? []).map((centre) => [centre.id, centre])),
     [data],
   )
-
-  // A complete postal code sets the radius origin instead of filtering centre postcodes.
-  useEffect(() => {
-    const postal = /^S?(\d{6})$/i.exec(searchText.trim())?.[1]
-    if (!postal || !data) {
-      setResolvedPostal(null)
-      setPostalLookupPending(false)
-      setPostalError(null)
-      return
-    }
-
-    const exactCentre = data.centres.find((centre) => centre.postalCode === postal)
-    if (exactCentre) {
-      setSearchLocation({ latitude: exactCentre.latitude, longitude: exactCentre.longitude })
-      setResolvedPostal(postal)
-      setPostalError(null)
-      setPostalLookupPending(false)
-      return
-    }
-
-    const controller = new AbortController()
-    setPostalLookupPending(true)
-    setPostalError(null)
-    const timer = setTimeout(() => {
-      void lookupPostalCode(postal, controller.signal).then((location) => {
-        if (controller.signal.aborted) return
-        setPostalLookupPending(false)
-        if (!location) {
-          setPostalError(`Postal code ${postal} could not be located. Try a centre name or area.`)
-          return
-        }
-        setSearchLocation(location)
-        setResolvedPostal(postal)
-        setSelectedCentreId(null)
-      }).catch(() => {
-        if (controller.signal.aborted) return
-        setPostalLookupPending(false)
-        setPostalError('Postal lookup is unavailable. Check MapTiler access and try again.')
-      })
-    }, 350)
-    return () => {
-      clearTimeout(timer)
-      controller.abort()
-    }
-  }, [searchText, data])
 
   const favouriteIds = useMemo(
     () => new Set(favourites.map((favourite) => favourite.centreId)),
@@ -255,8 +218,8 @@ function SearchScreen() {
   const results = useMemo(() => {
     if (!searchLocation || inRadius.length === 0) return []
 
-    const postal = /^S?(\d{6})$/i.exec(searchText.trim())?.[1]
-    const matched = inRadius.filter((centre) => matchesSearch(centre, postal === resolvedPostal ? '' : searchText))
+    const term = /^S?\d{6}$/i.test(searchText.trim()) ? searchText.trim().replace(/^S/i, '') : searchText
+    const matched = inRadius.filter((centre) => matchesSearch(centre, term))
     const kept = matched.filter((centre) => {
       const availability = availabilityOf(centre)
       if (availabilityFilter === 'closed') return availability === 'closed'
@@ -269,7 +232,6 @@ function SearchScreen() {
     inRadius,
     searchLocation,
     searchText,
-    resolvedPostal,
     availabilityFilter,
     availabilityOf,
   ])
@@ -293,7 +255,6 @@ function SearchScreen() {
     setOpenPanel(null)
     setSearchText(centre.name)
     setHasSearched(true)
-    setSearchLocation({ latitude: centre.latitude, longitude: centre.longitude })
     setSelectedCentreId(centre.id)
   }
 
@@ -312,12 +273,11 @@ function SearchScreen() {
 
     void requestDeviceLocation().then((location) => {
       setLocating(false)
+      setDeviceLocation(location)
       if (!location) {
-        setSearchLocation(DEFAULT_LOCATION)
         setLocationMessage('Device location is unavailable. Search for a hawker centre instead.')
         return
       }
-      setSearchLocation(location)
     })
   }
 
@@ -473,8 +433,6 @@ function SearchScreen() {
       )
     }
 
-    if (postalLookupPending) return <p className="search-status" role="status">Finding postal code...</p>
-    if (postalError) return <p className="search-error" role="status">{postalError}</p>
 
     if (results.length === 0) {
       return (
@@ -514,7 +472,9 @@ function SearchScreen() {
         <CentreMap
           centres={results}
           origin={searchLocation}
+          deviceLocation={deviceLocation}
           selectedCentreId={selectedCentreId}
+          onDeselect={() => setSelectedCentreId(null)}
           onSelect={selectCentre}
           onOpen={showCentreDetails}
           favouriteIds={favouriteIds}
@@ -551,7 +511,7 @@ function SearchScreen() {
         <h2 className="search-panel-title">Advanced search</h2>
         <label className="search-field" htmlFor="search-radius">
           Distance · {radius / 1000} km
-          <input id="search-radius" type="range" min="2" max={MAX_RADIUS_METERS / 1000} step={RADIUS_STEP_METERS / 1000} value={radius / 1000} onChange={(event) => { const next = Number(event.target.value) * 1000; rememberRadiusMeters(next); setRadius(next) }} />
+          <input id="search-radius" type="range" min={RADIUS_STEP_METERS / 1000} max={MAX_RADIUS_METERS / 1000} step={RADIUS_STEP_METERS / 1000} value={radius / 1000} onChange={(event) => { const next = Number(event.target.value) * 1000; rememberRadiusMeters(next); setRadius(next) }} />
         </label>
 
           <label className="search-field" htmlFor="search-date">
