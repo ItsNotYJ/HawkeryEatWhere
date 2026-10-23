@@ -48,6 +48,7 @@ type Voucher = { voucherId: string; rewardId: string; costPoints: number; valueC
 type Progress = { progressId: string; challengeOrTrailId: string; step: string; completed: boolean }
 
 export type UserRecord = {
+  walletLinked?: boolean
   walletGeneralCents: number
   walletSupermarketCents: number
   pointsBalance: number
@@ -72,6 +73,7 @@ function emptyRecord(): UserRecord {
 // The only fields any operation may write. No real-money or external-payment field
 // exists in this model, which is what Property 9 (simulated-only value) asserts. (R15 AC2)
 export const SIMULATED_FIELDS: readonly (keyof UserRecord)[] = [
+  'walletLinked',
   'walletGeneralCents',
   'walletSupermarketCents',
   'pointsBalance',
@@ -159,6 +161,7 @@ export function createStubOperations(deps: StubDeps = {}): CrossFeatureOperation
           const p = input.payload
           if (!p?.allocation) return err<PurchaseResult>('validation')
           const { generalCents, supermarketCents, voucherCents } = p.allocation
+          if (draft.walletLinked === false && generalCents + supermarketCents > 0) return err<PurchaseResult>('conflict')
           const limit = p.transactionLimitCents ?? TRANSACTION_LIMIT_CENTS
           if (!Number.isSafeInteger(limit) || limit <= 0 || limit > 9_999_999) return err<PurchaseResult>('validation')
           const merchant = merchantSeed.find(m => m.id === p.merchantId)

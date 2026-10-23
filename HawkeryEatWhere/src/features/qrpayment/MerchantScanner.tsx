@@ -7,12 +7,36 @@ import { merchantSeed, type Merchant } from './merchantSeed'
 export default function MerchantScanner({ onMerchant, fullScreen = false }: { fullScreen?: boolean; onMerchant: (merchant: Merchant) => void }) {
   const video = useRef<HTMLVideoElement>(null)
   const controls = useRef<IScannerControls | null>(null)
+  const torchTrack = useRef<MediaStreamTrack | null>(null)
+  const torchChanging = useRef(false)
+  const [torchAvailable, setTorchAvailable] = useState(false)
+  const [torchOn, setTorchOn] = useState(false)
+  const [torchBusy, setTorchBusy] = useState(false)
   const [active, setActive] = useState(fullScreen)
   const [error, setError] = useState('')
   const [manual, setManual] = useState('')
   const [message, setMessage] = useState('Use the camera or enter a merchant identifier.')
   const onMerchantRef = useRef(onMerchant)
   useEffect(() => { onMerchantRef.current = onMerchant }, [onMerchant])
+
+  async function toggleTorch() {
+    const track = torchTrack.current
+    if (!track || !torchAvailable || torchChanging.current) return
+    torchChanging.current = true
+    setTorchBusy(true)
+    try {
+      await track.applyConstraints({ advanced: [{ torch: !torchOn } as MediaTrackConstraintSet] })
+      if (torchTrack.current === track) setTorchOn(!torchOn)
+    } catch {
+      if (torchTrack.current === track) {
+        setTorchAvailable(false)
+        setError('The torch is unavailable on this camera. You can continue scanning without it.')
+      }
+    } finally {
+      torchChanging.current = false
+      setTorchBusy(false)
+    }
+  }
 
   function resolve(raw: string) {
     const merchant = resolveMerchant(decodeMerchantPayload(raw))
@@ -35,6 +59,11 @@ export default function MerchantScanner({ onMerchant, fullScreen = false }: { fu
     const stop = () => {
       ownedControls?.stop()
       stream?.getTracks().forEach(track => track.stop())
+      if (torchTrack.current && stream?.getTracks().includes(torchTrack.current)) {
+        torchTrack.current = null
+        setTorchAvailable(false)
+        setTorchOn(false)
+      }
       if (video.current?.srcObject === stream && video.current) video.current.srcObject = null
     }
     async function start() {
@@ -58,7 +87,14 @@ export default function MerchantScanner({ onMerchant, fullScreen = false }: { fu
         controls.current = scanner
         ready = true
         window.clearTimeout(timeout)
-        setMessage('Camera ready. Point it at a merchant QR.')
+        setMessage('')
+        const track = stream.getVideoTracks?.()[0]
+        let capability: boolean | boolean[] | undefined
+        try { capability = (track?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean | boolean[] }) | undefined)?.torch } catch { capability = false }
+        if (track && (capability === true || (Array.isArray(capability) && capability.includes(true) && capability.includes(false)))) {
+          torchTrack.current = track
+          setTorchAvailable(true)
+        }
       } catch (reason) {
         stop()
         window.clearTimeout(timeout)
@@ -81,12 +117,13 @@ export default function MerchantScanner({ onMerchant, fullScreen = false }: { fu
     <ErrorPopup message={error} onDismiss={() => setError('')} />
     <h2>Scan merchant QR</h2>
     <p className="qr-subtitle">Point your camera at a merchant code.</p>
-    <p role="status">{message}</p>
+    {message && <p role="status">{message}</p>}
     <div className={`qr-camera${active ? ' is-active' : ''}`}>
       {active ? <video ref={video} autoPlay muted playsInline aria-label="Merchant QR camera preview" /> : <div className="qr-camera-placeholder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM15 15h2v2h-2zM19 15h2v6h-6v-2" /></svg><span>Ready when you are</span></div>}
       <div className="qr-camera-frame" aria-hidden="true"><i /><i /><i /><i /></div>
-      <span className="qr-camera-caption">{active ? 'Align the QR inside the frame' : 'Start camera to scan'}</span>
+      <span className="qr-camera-caption">{active ? 'Align the Merchant QR inside the frame to scan.' : 'Start camera to scan'}</span>
     </div>
+    <button className="qr-torch" type="button" aria-label={torchOn ? 'Turn torch off' : 'Turn torch on'} aria-pressed={torchOn} title={torchAvailable ? 'Camera torch' : 'Torch unavailable on this camera'} disabled={!active || !torchAvailable || torchBusy} onClick={() => void toggleTorch()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8v5l-2 4v10h-4V11L8 7zM8 7h8M11 14h2" /></svg></button>
     <button className={!active ? 'qr-camera-retry' : undefined} type="button" onClick={() => { setError(''); setActive(!active) }}>{active ? 'Stop camera' : 'Start camera'}</button>
     <form hidden={fullScreen && active} className="qr-manual-form" onSubmit={event => { event.preventDefault(); resolve(manual.startsWith('HEW-MERCHANT:') ? manual : `HEW-MERCHANT:${manual}`) }}>
       <label htmlFor="merchant-id">Merchant identifier or QR payload</label>

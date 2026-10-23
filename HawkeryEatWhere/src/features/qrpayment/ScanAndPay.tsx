@@ -11,9 +11,10 @@ import { formatCentsToSgd, parseSgdToCents, POINTS_PER_SGD, TRANSACTION_LIMIT_CE
 import ErrorPopup from './ErrorPopup'
 import ConfirmPaymentSlider from './ConfirmPaymentSlider'
 
-type Props = { fullScreen?: boolean; wallet: CdcWallet | null; enabled: boolean; onCommitted: (transactionId: string) => Promise<void> }
-export default function ScanAndPay({ fullScreen = false, wallet, enabled, onCommitted }: Props) {
+type Props = { fullScreen?: boolean; wallet: CdcWallet | null; refreshWallet: () => Promise<CdcWallet | null>; enabled: boolean; onCommitted: (transactionId: string) => Promise<void> }
+export default function ScanAndPay({ fullScreen = false, wallet: initialWallet, refreshWallet, enabled, onCommitted }: Props) {
   const uid = auth?.currentUser?.uid ?? ''
+  const [wallet, setWallet] = useState(initialWallet)
   const [pending, setPending] = useState<CommitInput<PurchasePayload> | null>(() => readPendingPurchase(uid))
   const [merchant, setMerchant] = useState<Merchant | null>(() => merchantSeed.find(m => m.id === pending?.payload.merchantId) ?? null)
   const [stage, setStage] = useState<'scan' | 'merchant' | 'entry' | 'payment' | 'summary'>(pending ? 'summary' : 'scan')
@@ -41,16 +42,34 @@ export default function ScanAndPay({ fullScreen = false, wallet, enabled, onComm
     }
     return { total: total.cents, limit: configured.cents }
   }
-  function review() {
+  async function checkWallet() {
+    const current = await refreshWallet()
+    setWallet(current)
+    return current
+  }
+  async function enterPayment() {
+    if (busy || !purchaseTotal()) return
+    setBusy(true); setMessage('Checking CDC balance.')
+    try { await checkWallet(); setStage('payment'); setError('') }
+    catch { setWallet(null); setError('Your CDC balance could not be checked. Please retry.') }
+    finally { setBusy(false); setMessage('') }
+  }
+  async function review() {
+    if (busy) return
     const checked = purchaseTotal()
     if (!checked) return
     const total = { cents: checked.total }, configured = { cents: checked.limit }
     const g = zeroOrMoney(general), s = zeroOrMoney(supermarket)
     const o = { ok: true as const, cents: paymentMethod && g.ok && s.ok ? Math.max(0, total.cents - g.cents - s.cents) : 0 }
     if (!g.ok || !s.ok || !o.ok) { setError('Allocation parts must be nonnegative whole cents, entered with at most two decimal places.'); return }
+    let current: CdcWallet | null
+    setBusy(true); setMessage('Checking CDC balance.')
+    try { current = await checkWallet() }
+    catch { setWallet(null); setError('Your CDC balance could not be checked. Please retry.'); return }
+    finally { setBusy(false); setMessage('') }
     const now = Date.now()
-    const availableGeneral = wallet && wallet.generalExpiry > now ? wallet.generalCents : 0
-    const availableSupermarket = wallet && wallet.supermarketExpiry > now ? wallet.supermarketCents : 0
+    const availableGeneral = current && current.generalExpiry > now ? current.generalCents : 0
+    const availableSupermarket = current && current.supermarketExpiry > now ? current.supermarketCents : 0
     if (g.cents > availableGeneral || s.cents > availableSupermarket) { setError('CDC amount exceeds the eligible balance.'); return }
     if (g.cents + s.cents > total.cents) { setError('CDC amount exceeds the purchase total.'); return }
     const allocation = { generalCents: g.cents, supermarketCents: s.cents, voucherCents, otherCents: o.cents, cashCents: total.cents - g.cents - s.cents - voucherCents - o.cents }
@@ -62,7 +81,24 @@ export default function ScanAndPay({ fullScreen = false, wallet, enabled, onComm
   }
   async function confirm() {
     if (!summary || committing.current) return
-    committing.current = true; setBusy(true); setMessage('Processing payment.')
+    committing.current = true; setBusy(true); setMessage('Checking CDC balance.')
+    // Pending retries keep their identifier because a previous attempt may already have committed.
+    try {
+      const current = await checkWallet()
+      const now = Date.now()
+      if (!pending && (summary.allocation.generalCents > (current && current.generalExpiry > now ? current.generalCents : 0) || summary.allocation.supermarketCents > (current && current.supermarketExpiry > now ? current.supermarketCents : 0))) {
+        setGeneral('0'); setSupermarket('0'); setSummary(null); setStage('payment')
+        setError('Your CDC balance changed. Review your payment amounts before confirming again.')
+        committing.current = false; setBusy(false); setMessage(''); return
+      }
+    } catch {
+      setWallet(null)
+      if (!pending) {
+        setError('Your CDC balance could not be checked. Please retry.')
+        committing.current = false; setBusy(false); setMessage(''); return
+      }
+    }
+    setMessage('Processing payment.')
     const input = pending ?? { requestId: crypto.randomUUID(), payload: summary }
     savePendingPurchase(uid, input)
     setPending(input)
@@ -89,7 +125,6 @@ export default function ScanAndPay({ fullScreen = false, wallet, enabled, onComm
   return <section className="qr-pay" data-stage={stage} aria-busy={busy}>
     <ErrorPopup message={error} onDismiss={() => setError('')} />
     {stage !== 'entry' && stage !== 'payment' && stage !== 'summary' && <p role="status">{message}</p>}
-    {stage === 'scan' && enabled && fullScreen && <button type="button" className="qr-skip" onClick={() => { setMerchant(merchantSeed.find(m => m.id === 'm2') ?? merchantSeed[0]); setSupermarket('0'); setStage('entry'); setError('') }}>Skip scanning</button>}
     {stage === 'scan' && enabled && <MerchantScanner fullScreen={fullScreen} onMerchant={selected => { setMerchant(selected); setSupermarket('0'); setStage('merchant'); setError('') }} />}
     {stage === 'merchant' && merchant && <section className="qr-merchant-confirm">
       <h2>Confirm merchant</h2><p className="qr-subtitle">Check that you are paying the right stall.</p><div className="qr-merchant-card"><span className="qr-merchant-icon" aria-hidden="true">✓</span><div><h3>{merchant.name}</h3><p>Stall {merchant.stallNumber}, {merchant.centreId}</p></div></div>
@@ -101,17 +136,17 @@ export default function ScanAndPay({ fullScreen = false, wallet, enabled, onComm
       <header className="qr-checkout-header"><button type="button" className="qr-checkout-back" aria-label="Back one step" onClick={() => { if (panel) setPanel(null); else setStage(stage === 'payment' ? 'entry' : 'scan'); setError('') }}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg></button><h2>{panel === 'method' ? 'Payment method' : panel === 'limit' ? 'Transaction limit' : 'Checkout'}</h2></header>
       <p role="status">{message}</p>
       {!panel && <div className="qr-checkout-merchant"><span className="qr-checkout-shop" aria-hidden="true">▤</span><div><p>You’re paying at</p><h3>{merchant.name}</h3><p>Stall {merchant.stallNumber} · {merchant.centreId}</p></div></div>}
-      {stage === 'entry' && !panel && <form className="qr-amount-step" onSubmit={event => { event.preventDefault(); if (purchaseTotal()) { setStage('payment'); setError('') } }}>
+      {stage === 'entry' && !panel && <form className="qr-amount-step" onSubmit={event => { event.preventDefault(); void enterPayment() }}>
         <label htmlFor="purchase-amount">Order amount, SGD</label>
         <div className="qr-order-input"><span aria-hidden="true">S$</span><input id="purchase-amount" aria-label="Purchase total, SGD" inputMode="decimal" placeholder="0.00" value={amount} onChange={e => setAmount(e.target.value)} /></div>
         <p className="qr-checkout-notice">Demo only. No real money moves.</p>
         <button className="qr-limit-action" type="button" onClick={() => setPanel('limit')}>Transaction limit, SGD {limit}</button>
-        <footer className="qr-checkout-footer"><button type="submit">Confirm amount</button></footer>
+        <footer className="qr-checkout-footer"><button type="submit" disabled={busy}>Confirm amount</button></footer>
       </form>}
       {stage === 'payment' && !panel && <div className="qr-payment-step">
         <button className="qr-order-display" type="button" onClick={() => setStage('entry')}><span>Order amount</span><strong>SGD <SimulatedValue label="" cents={displayedTotal.ok ? displayedTotal.cents : 0} /></strong><span>Edit amount</span></button>
         <div className="qr-checkout-options">
-          <div className="qr-checkout-row qr-cdc-row"><span className="qr-option-icon" aria-hidden="true">◎</span><div><strong>CDC vouchers</strong><small>Available, SGD <SimulatedValue label="" cents={eligibleBalance} /></small></div><button className="qr-toggle" type="button" role="switch" aria-label="Use CDC vouchers" aria-checked={cdcApplied > 0} disabled={eligibleBalance === 0 && cdcApplied === 0} onClick={() => {
+          <div className="qr-checkout-row qr-cdc-row"><span className="qr-option-icon" aria-hidden="true">◎</span><div><strong>CDC vouchers</strong><small>Available, SGD <SimulatedValue label="" cents={eligibleBalance} /></small></div><button className="qr-toggle" type="button" role="switch" aria-label="Use CDC vouchers" aria-checked={cdcApplied > 0} disabled={busy || (eligibleBalance === 0 && cdcApplied === 0)} onClick={() => {
             if (cdcApplied > 0) { setGeneral('0'); setSupermarket('0') }
             else { const use = Math.min(eligibleBalance, Math.max(0, (displayedTotal.ok ? displayedTotal.cents : 0) - voucherCents)); const g = Math.min(generalBalance, use); setGeneral(formatCentsToSgd(g)); setSupermarket(formatCentsToSgd(use - g)) }
           }}><span /></button></div>
@@ -119,7 +154,7 @@ export default function ScanAndPay({ fullScreen = false, wallet, enabled, onComm
         </div>
         <button type="button" className="qr-checkout-row qr-method-row" onClick={() => { setPanel('method'); setError('') }}><span>{paymentMethod ?? 'Select payment methods'}</span><span aria-hidden="true">›</span></button>
         <p className="qr-checkout-notice">Demo only. No real money moves.</p>
-        <footer className="qr-checkout-footer"><div><span>CDC applied</span><SimulatedValue label="" cents={cdcApplied + voucherCents} /></div><div><strong>Remaining to pay, SGD</strong><SimulatedValue label="" cents={remaining} /></div><button type="button" disabled={busy} onClick={review}>Review purchase</button></footer>
+        <footer className="qr-checkout-footer"><div><span>CDC applied</span><SimulatedValue label="" cents={cdcApplied + voucherCents} /></div><div><strong>Remaining to pay, SGD</strong><SimulatedValue label="" cents={remaining} /></div><button type="button" disabled={busy} onClick={() => void review()}>Review purchase</button></footer>
       </div>}
       {panel === 'method' && <div className="qr-checkout-panel"><p>Select how to cover the remaining amount.</p><div className="qr-method-choices">{(['Apple Pay', 'PayNow', 'Card'] as const).map(method => <button type="button" key={method} aria-pressed={paymentMethod === method} onClick={() => { setPaymentMethod(method); setPanel(null); setError('') }}><span>{method}</span><span aria-hidden="true">{paymentMethod === method ? '✓' : '›'}</span></button>)}</div><p className="qr-checkout-notice">Demo only. No real money moves.</p></div>}
       {panel === 'limit' && <div className="qr-checkout-panel"><label htmlFor="purchase-limit">Transaction limit, SGD</label><input id="purchase-limit" inputMode="decimal" value={limit} onChange={e => setLimit(e.target.value)} /><footer className="qr-checkout-footer"><button type="button" onClick={() => { const result = parseSgdToCents(limit, 9_999_999); if (result.ok) { setPanel(null); setError('') } else setError('Enter a valid transaction limit up to SGD 99,999.99.') }}>Save limit</button></footer></div>}

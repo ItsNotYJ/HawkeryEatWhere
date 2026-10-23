@@ -41,6 +41,7 @@ export async function commitPurchase(uid: string | undefined, input: CommitInput
       const general = wallet?.generalCents ?? 0
       const supermarket = wallet?.supermarketCents ?? 0
       const { generalCents, supermarketCents, voucherCents } = p.allocation
+      if (generalCents + supermarketCents > 0 && wallet?.linked === false) return error<PurchaseResult>('conflict')
       if (!Number.isSafeInteger(general) || !Number.isSafeInteger(supermarket) || general < generalCents || supermarket < supermarketCents || (generalCents > 0 && (!wallet?.generalExpiry || wallet.generalExpiry.toMillis() <= now.toMillis())) || (supermarketCents > 0 && (!wallet?.supermarketExpiry || wallet.supermarketExpiry.toMillis() <= now.toMillis()))) return error<PurchaseResult>('conflict')
       const voucher = voucherSnapshot?.data()
       if (voucherRef && (!voucher || voucher.used || voucher.valueCents !== voucherCents || (voucher.expiry && voucher.expiry.toMillis() <= now.toMillis()))) return error<PurchaseResult>('conflict')
@@ -77,13 +78,30 @@ export const linkHouseholdWallet = onCall(async request => {
       const owner = db.collection('users').doc(uid)
       const walletRef = owner.collection('wallet').doc('cdc')
       const existing = await transaction.get(walletRef)
-      if (existing.exists) return { ok: true, result: existing.data() }
+      if (existing.exists) {
+        transaction.update(walletRef, { linked: true })
+        return { ok: true, result: { ...existing.data(), linked: true } }
+      }
       const at = Timestamp.now()
       const expiry = Timestamp.fromMillis(at.toMillis() + 365 * 86400000)
-      const wallet = { ...walletSeed, generalExpiry: expiry, supermarketExpiry: expiry, householdId: `simulated-${uid}`, simulated: true }
+      const wallet = { ...walletSeed, generalExpiry: expiry, supermarketExpiry: expiry, householdId: `simulated-${uid}`, simulated: true, linked: true }
       transaction.set(walletRef, wallet)
       transaction.set(owner.collection('walletEvents').doc('link'), { kind: 'credit', generalDeltaCents: wallet.generalCents, supermarketDeltaCents: wallet.supermarketCents, reason: 'Simulated household linked', at })
       return { ok: true, result: wallet }
     })
+  } catch { return error('internal') }
+})
+
+/** Disables the authenticated owner wallet without discarding balances or granting new vouchers on relinking. */
+export const unlinkHouseholdWallet = onCall(async request => {
+  const uid = request.auth?.uid
+  if (!uid) return error('unauthenticated')
+  try {
+    const walletRef = db.collection('users').doc(uid).collection('wallet').doc('cdc')
+    await db.runTransaction(async transaction => {
+      const existing = await transaction.get(walletRef)
+      if (existing.exists) transaction.update(walletRef, { linked: false })
+    })
+    return { ok: true, result: null }
   } catch { return error('internal') }
 })
