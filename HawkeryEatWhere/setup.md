@@ -14,11 +14,38 @@ Copy the Web app configuration into `.env.local`. Vite reads `VITE_` variables a
 ## Useful commands
 
 ```sh
-npm run dev     # Start local development server
-npm run lint    # Check source with Oxlint
-npm run build   # Type-check and create production build
-npm run preview # Serve the production build locally
+npm run dev        # Start local development server
+npm run lint       # Check source with Oxlint
+npm run build      # Type-check and create production build
+npm run preview    # Serve the production build locally
+npm run test       # In process test suite, no emulator needed
+npm run test:search # Search feature tests only
+npm run test:datasets
+npm run test:firestore
 ```
+
+Component tests use `@testing-library/react` and select the DOM per file with a `// @vitest-environment happy-dom` docblock, so the repository keeps no Vitest config file.
+
+## Search environment
+
+The Search feature reads these values. Restart the dev server after changing any of them.
+
+Complete six digit postal searches use MapTiler geocoding to set the search origin. The same browser key must allow geocoding requests from the app origin. A missing or restricted key leaves postal lookup unavailable while centre name and area search remain usable.
+
+Search starts from S570320 when device location is unavailable. The radius follows the device location when granted, or the selected centre or resolved postal code when the user searches for a new location.
+
+| Name | Where | Purpose |
+| --- | --- | --- |
+| `VITE_USE_REAL_CENTRE_DATA` | `.env.local` | Set to the string `true` to read centres through the Centre Data Endpoint instead of the stub. Anything else, including `false`, keeps the in-repo stub |
+| `VITE_MAPTILER_KEY` | `.env.local`, restricted to authorised origins | MapTiler Cloud tiles. Without a key the screen reports the base map unavailable and the centre list still works |
+| `VITE_EXTERNAL_MAP_URL` | `.env.local`, optional | Prefix of the external map service directions URL, up to the destination parameter. Defaults to Google Maps directions |
+| `DATA_GOV_SG_API_KEY` | Vercel server environment only | Read by the adapter on the server and sent as `x-api-key`. Never put it in a `VITE_` variable |
+
+The Centre Data Endpoint lives in `api/`. Vercel serves it in a deployment. Vite does not serve that folder on its own, so `vite.config.ts` registers a development middleware at the same route, and only when `VITE_USE_REAL_CENTRE_DATA` is the string `true`. With the flag on, local work reads live data.gov.sg records. With it off, the screen uses the in-repo stub and needs no network. `tests/centreDataEndpoint.test.ts` covers the handler in process with an injected fetcher.
+
+The development middleware holds its response for ten minutes, so a page reload does not poll data.gov.sg again. A failed read is never cached, which matches the deployed function.
+
+Set the Vercel project root directory to `HawkeryEatWhere/`. `vercel.json` sets the function duration, and the file name `api/centre-data.ts` sets the `/api/centre-data` route.
 
 ## Firestore data and testing
 
@@ -48,6 +75,18 @@ npm.cmd exec -- firebase deploy --only firestore:rules --project hawkeryeatwhere
 
 Do not put a data.gov.sg API key in a `VITE_` variable. Browser code exposes these values. Keep the key in the server environment. Current backend work and later phases are recorded in `memory/implementation.md`.
 
+## Rewards persistence
+
+Rewards always reads the signed in account from Firestore. A successful read of a missing `users/{uid}/loyalty/points` document means zero points. Registration and sign in call a trusted Function to create a zero balance document if missing. Existing balances stay unchanged.
+
+The wallet and points history read `users/{uid}/vouchers` and `users/{uid}/pointEvents`. New accounts have empty lists. Failed server reads show an error and retry action rather than demo data. Account changes and leaving the rewards screen clear cached values.
+
+Reward redemption always calls the trusted `redeemReward` Function through the shared provider. `VITE_USE_REAL_FUNCTIONS` still controls unfinished operations, including Scan QR purchases. The reward catalogue remains a static seed. Badges and streaks remain demo data pending their feature implementation.
+
+The Firebase project must have the repository Firestore Rules deployed to permit owner reads. Redemption also requires the rewards Functions deployment. Local source changes do not deploy either service. Do not grant client writes to points or vouchers.
+
+Focused wiring checks cover zero defaults, saved balances, account changes, failed reads and callable selection. Full purchase earning, deduction and voucher redemption UAT is deferred until Scan QR is implemented.
+
 ## Public data adapters
 
 `server/dataGovSg.ts` fetches NEA centre GeoJSON and the paginated closure schedule. It returns stable centre IDs, confirmed closure date ranges, and source update times. Unconfirmed dates remain marked as such. `closuresByCentreId` links rows only when a postal code identifies one centre and one closure row. Unmatched centres keep an unknown closure status. Invalid responses and rate limits produce errors so callers can show unavailable data and offer retry.
@@ -67,7 +106,18 @@ The dataset test uses mocked responses and does not call data.gov.sg. Live API c
 
 - `src/App.tsx` — app composition entry.
 - `src/features/auth/` — sign-in/account creation screen, auth methods, feature styles, and auth imagery.
+- `src/features/search/` contains the map first Search screen, its nearby results, filters, saved centre panel, pin actions for favourites and directions, pure logic in `logic/`, and the Centre Details Screen in `centreDetails/`.
+- `src/lib/centreData/` — the shared Centre Data Access Module. `models.ts` holds the record types, `http.ts` reads the endpoint, `stub.ts` is the local stand in, and `provider.ts` chooses between them.
 - `src/lib/firebase.ts` — shared Firebase app and Authentication instance.
 - `src/lib/firestore.ts` — Firestore instance, loaded only by features that use it.
+- `src/lib/dates.ts` — ISO calendar date helpers used by the closure rules and the stub.
 - `src/styles/global.css` — Tailwind entry point, design tokens, and global defaults.
+- `server/dataGovSg.ts` — data.gov.sg adapter, server only. It re-exports the shared record types from `src/lib/centreData/models.ts`.
+- `api/` — the Vercel Centre Data Endpoint. Not served by the Vite dev server.
 - `vite.config.ts` — React and Tailwind Vite plugins.
+
+Rewards initialization runs when the rewards screen loads. A rewards service outage does not block registration or sign in. Deploy initializePoints and the owner read rules before using rewards against the hosted Firebase project.
+
+## Annual rewards and progress
+
+Spendable points expire at the Singapore year boundary after 31 December. The current year earned total drives membership tier, so spending points does not lower the tier. The rewards screen reads badges and dining streak progress from Firestore. A verified purchase can be recorded once through `recordDiningActivity`, which awards First Bite and the 30 day Regular badge. Other badge criteria require the later purchase and trail implementations. Deploy updated rules and Functions before using these paths on a hosted project.

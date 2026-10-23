@@ -23,6 +23,8 @@
  *   --color-paper  on --color-pandan   (6.66:1)   button text on secondary accent
  *   --color-chilli on --color-cream    (5.18:1)   accent text on app background
  *   --color-pandan on --color-cream    (6.22:1)   accent text on app background
+ *   --color-amber  on --color-cream    (5.29:1)   unknown status text on app background
+ *   --color-amber  on --color-paper    (5.66:1)   unknown status text on cards
  *
  * Status, selection, and error are never color-only: pair color with a text
  * label, an icon, or aria-current (R13 AC3).
@@ -43,6 +45,11 @@
   --color-pandan: #2d6647;
   --color-clay: #e7d7c5;
   --color-paper: #fffdf8;
+  --color-voucher-action: #dceefa;
+  /* Dark amber for unknown status. Light yellow cannot reach 4.5:1 on cream. */
+  --color-amber: #7f6200;
+  /* Ink at reduced opacity, used behind modal dialogs. */
+  --color-scrim: rgb(41 37 31 / 45%);
   --font-display: 'Fraunces', Georgia, serif;
   --font-interface: 'DM Sans', 'Avenir Next', sans-serif;
   --space-1: 4px;

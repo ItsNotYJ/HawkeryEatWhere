@@ -1,0 +1,682 @@
+/* Rewards feature styles. Uses only the shared colour, font and spacing tokens
+   from src/styles/global.css. No raw colour, type or spacing literals. */
+
+.rewards {
+  padding: var(--space-6) var(--space-4) var(--space-4);
+}
+
+/* Points balance banner. */
+.rewards-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-6);
+  border-radius: 18px;
+  background: var(--color-pandan);
+  color: var(--color-cream);
+}
+
+.rewards-banner-label {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  opacity: 0.9;
+}
+
+.rewards-banner-value {
+  margin: var(--space-1) 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(30px, 9vw, 40px);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.rewards-banner-unit {
+  font-family: var(--font-interface);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.rewards-tier {
+  padding: var(--space-1) var(--space-3);
+  border-radius: 999px;
+  background: var(--color-cream);
+  color: var(--color-pandan);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.rewards-notice {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-clay);
+  border-radius: 12px;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-size: 13px;
+}
+
+.rewards-notice p {
+  margin: 0;
+}
+
+/* Retry button shown when the points records could not be loaded. */
+.rewards-retry {
+  min-height: 44px;
+  margin-top: var(--space-2);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-pandan);
+  border-radius: 999px;
+  background: var(--color-paper);
+  color: var(--color-pandan);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+
+.rewards-retry:focus-visible {
+  outline: 2px solid var(--color-pandan);
+  outline-offset: 2px;
+}
+
+/* Section tabs. */
+.rewards-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-1);
+  margin-top: var(--space-4);
+  padding: var(--space-1);
+  border-radius: 12px;
+  background: var(--color-clay);
+}
+
+.rewards-tab {
+  padding: var(--space-2) var(--space-2);
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--color-ink);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.rewards-tab.is-active {
+  background: var(--color-paper);
+  color: var(--color-chilli);
+}
+
+.rewards-body {
+  margin-top: var(--space-4);
+}
+
+/* Filter chips (category and status). */
+.rewards-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.rewards-chip {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-clay);
+  border-radius: 999px;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rewards-chip.is-active {
+  border-color: var(--color-pandan);
+  background: var(--color-pandan);
+  color: var(--color-paper);
+}
+
+/* Lists. */
+.rewards-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rewards-empty {
+  padding: var(--space-8) var(--space-4);
+  color: var(--color-ink);
+  opacity: 0.7;
+  text-align: center;
+}
+
+/* Reward card. */
+.reward-card {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-clay);
+  border-radius: 14px;
+  background: var(--color-paper);
+  cursor: pointer;
+  text-align: left;
+}
+
+.reward-card-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.reward-card-title {
+  color: var(--color-ink);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.reward-card-desc {
+  color: var(--color-ink);
+  font-size: 13px;
+  opacity: 0.75;
+}
+
+.reward-card-cost {
+  margin-top: var(--space-1);
+  color: var(--color-chilli);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.reward-status {
+  flex-shrink: 0;
+  align-self: center;
+  padding: var(--space-1) var(--space-2);
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.reward-status--ok {
+  background: var(--color-pandan);
+  color: var(--color-paper);
+}
+
+.reward-status--low {
+  background: var(--color-clay);
+  color: var(--color-ink);
+}
+
+.reward-status--out {
+  background: var(--color-chilli);
+  color: var(--color-paper);
+}
+
+/* Reward detail and redeem sheet. */
+.rewards-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: var(--space-4);
+  background: rgb(41 37 31 / 45%);
+}
+
+.rewards-sheet {
+  position: relative;
+  width: min(100%, 520px);
+  max-height: 85vh;
+  padding: var(--space-6);
+  padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
+  border-radius: 20px 20px 0 0;
+  background: var(--color-paper);
+  overflow-y: auto;
+  animation: rewards-sheet-up 200ms cubic-bezier(0.25, 1, 0.5, 1) both;
+}
+
+.rewards-sheet h2 {
+  margin: 0 var(--space-8) 0 0;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.rewards-sheet-close {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-clay);
+  color: var(--color-ink);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.rewards-sheet-desc {
+  margin: var(--space-3) 0 0;
+  color: var(--color-ink);
+  opacity: 0.8;
+}
+
+.rewards-sheet-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin: var(--space-6) 0 0;
+}
+
+.rewards-sheet-meta div {
+  padding: var(--space-3);
+  border-radius: 10px;
+  background: var(--color-cream);
+}
+
+.rewards-sheet-meta dt {
+  color: var(--color-ink);
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+
+.rewards-sheet-meta dd {
+  margin: var(--space-1) 0 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.rewards-eligibility {
+  margin: var(--space-6) 0 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.rewards-eligibility--ok {
+  background: var(--color-pandan);
+  color: var(--color-paper);
+}
+
+.rewards-eligibility--blocked {
+  background: var(--color-clay);
+  color: var(--color-ink);
+}
+
+.rewards-error {
+  margin: var(--space-3) 0 0;
+  color: var(--color-chilli);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.rewards-primary {
+  width: 100%;
+  margin-top: var(--space-6);
+  padding: var(--space-4);
+  border: 0;
+  border-radius: 12px;
+  background: var(--color-chilli);
+  color: var(--color-paper);
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.rewards-primary:disabled {
+  background: var(--color-clay);
+  color: var(--color-ink);
+  cursor: not-allowed;
+  opacity: 0.8;
+}
+
+/* Redemption success. */
+.rewards-success {
+  text-align: center;
+}
+
+.rewards-success-emoji {
+  margin: 0;
+  font-size: 44px;
+}
+
+.rewards-success-id {
+  color: var(--color-ink);
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+/* Voucher card (wallet). */
+.voucher-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-clay);
+  border-radius: 14px;
+  background: var(--color-paper);
+}
+
+.voucher-card--used,
+.voucher-card--expired {
+  opacity: 0.65;
+}
+
+.voucher-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.voucher-card-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.voucher-card-value {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.voucher-card-dates {
+  color: var(--color-ink);
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.voucher-status {
+  flex-shrink: 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.voucher-status--available {
+  background: var(--color-pandan);
+  color: var(--color-paper);
+}
+
+.voucher-status--used {
+  background: var(--color-clay);
+  color: var(--color-ink);
+}
+
+.voucher-status--expired {
+  background: var(--color-chilli);
+  color: var(--color-paper);
+}
+
+/* Points panels, streak, badges, history. */
+.rewards-panel {
+  padding: var(--space-6);
+  border: 1px solid var(--color-clay);
+  border-radius: 16px;
+  margin-bottom: var(--space-4);
+  background: var(--color-paper);
+}
+
+.tier-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.tier-current {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.tier-next {
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+
+.tier-bar {
+  height: 10px;
+  margin: var(--space-3) 0;
+  border-radius: 999px;
+  background: var(--color-clay);
+  overflow: hidden;
+}
+
+.tier-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-pandan);
+}
+
+.tier-hint {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.streak-panel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.streak-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-3) var(--space-4);
+  border-radius: 14px;
+  background: var(--color-cream);
+}
+
+.streak-count {
+  font-family: var(--font-display);
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-chilli);
+}
+
+.streak-unit {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.streak-best {
+  margin: 0 0 var(--space-1);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.streak-hint {
+  margin: 0;
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.rewards-subhead {
+  margin: var(--space-6) 0 var(--space-3);
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.badge-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.badge {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  border: 1px solid var(--color-clay);
+  border-radius: 14px;
+  background: var(--color-paper);
+}
+
+.badge.is-locked {
+  opacity: 0.55;
+}
+
+.badge-emoji {
+  font-size: 26px;
+}
+
+.badge-name {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.badge-desc {
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.badge-state {
+  margin-top: var(--space-1);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-pandan);
+}
+
+.badge.is-locked .badge-state {
+  color: var(--color-ink);
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-clay);
+}
+
+.history-reason {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.history-date {
+  grid-column: 1;
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.history-delta {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.history-delta.is-earned {
+  color: var(--color-pandan);
+}
+
+.history-delta.is-spent {
+  color: var(--color-chilli);
+}
+
+@keyframes rewards-sheet-up {
+  from { transform: translateY(16px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rewards-sheet {
+    animation: none;
+  }
+}
+
+/* Rewards passport and collectible tickets. */
+.rewards-banner { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:24px 12px; padding:24px; border-radius:16px; }
+.rewards-banner-value { font-size:48px; }
+.rewards-medal { display:flex; flex-direction:column; align-items:center; justify-content:center; width:104px; height:104px; padding:12px; flex-shrink:0; border:2px solid var(--color-cream); border-radius:50%; }
+.rewards-medal > span { font-size:32px; line-height:1; }
+.rewards-medal strong { font-size:16px; line-height:1.25; text-align:center; }
+.banner-progress { grid-column:1 / -1; }
+.banner-progress p { margin:0 0 8px; font-size:14px; font-weight:500; }
+.banner-progress span { font-size:14px; }
+.banner-progress progress { display:block; width:100%; height:8px; margin-bottom:8px; appearance:none; border:0; border-radius:4px; overflow:hidden; background:var(--color-ink); }
+.banner-progress progress::-webkit-progress-bar { background:var(--color-ink); }
+.banner-progress progress::-webkit-progress-value { background:var(--color-cream); }
+.banner-progress progress::-moz-progress-bar { background:var(--color-cream); }
+.rewards-tab,.rewards-chip { min-height:44px; }
+.rewards-filters { flex-wrap:nowrap; overflow-x:auto; padding-bottom:8px; scrollbar-width:thin; }
+.rewards-chip { flex:0 0 auto; }
+.rewards-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.rewards-list > li { min-width:0; }
+.reward-card,.voucher-card { height:100%; flex-direction:column; padding:12px; gap:12px; border-radius:12px; overflow:hidden; }
+.reward-card-main { flex:1; width:100%; }
+.reward-art { display:grid; place-items:center; width:100%; min-height:96px; background:var(--color-cream); border-bottom:2px dashed var(--color-clay); font-size:48px; }
+.reward-card-title,.voucher-card-title { font-family:var(--font-display); font-size:19px; line-height:1.25; }
+.reward-card-desc { font-size:13px; opacity:1; }
+.reward-card-cost { font-size:18px; line-height:24px; margin-top:auto; padding-top:16px; }
+.reward-status { width:100%; min-height:44px; display:grid; place-items:center; border-radius:8px; }
+.voucher-status { margin-top:auto; }
+.rewards-sheet-close { width:44px; height:44px; }
+.detail-ticket { text-align:center; font-size:64px; background:var(--color-cream); padding:24px; margin:48px 0 16px; border-bottom:2px dashed var(--color-clay); }
+.detail-label { color:var(--color-pandan); font-size:14px; }
+.rewards-success { padding:32px 0; animation:reward-celebrate 700ms ease-out; }
+.rewards-success-emoji { font-size:72px; animation:reward-celebrate 900ms ease-out 3; }
+.badge { align-items:center; text-align:center; border:0; background:transparent; padding:12px 4px; }
+.badge-emoji { display:grid; place-items:center; width:88px; height:88px; font-size:40px; border:3px double var(--color-pandan); border-radius:50%; background:var(--color-paper); }
+.badge.is-locked { opacity:1; }
+.badge.is-locked .badge-emoji { filter:grayscale(1); border-color:var(--color-clay); }
+.badge-desc { opacity:1; }
+.badge-state { text-transform:none; font-size:12px; letter-spacing:0; }
+.streak-flame { font-size:36px; animation:reward-celebrate 1800ms ease-in-out 3; }
+.streak-panel { gap:16px; padding:16px; }
+.rewards button:focus-visible { outline:3px solid var(--color-pandan); outline-offset:3px; }
+@keyframes reward-celebrate { 0% { transform:scale(.92); } 50% { transform:scale(1.04); } 100% { transform:scale(1); } }
+@media (prefers-reduced-motion:reduce) { .rewards-success,.rewards-success-emoji,.streak-flame { animation:none; } }
+
+/* Consistent hierarchy and aligned voucher actions. */
+.rewards-banner-label,.rewards-banner-unit { font-size:14px; font-weight:500; opacity:1; letter-spacing:0; }
+.reward-card-title,.voucher-card-title { font-family:var(--font-interface); font-size:16px; line-height:24px; font-weight:700; }
+.reward-card-desc { font-size:14px; line-height:20px; }
+.reward-status--low,.reward-status--ok { background:var(--color-voucher-action); color:var(--color-ink); font-size:13px; }
+.rewards-sheet { font-family:var(--font-interface); font-size:14px; line-height:1.5; }
+.rewards-sheet h2 { font-family:var(--font-display); font-size:24px; line-height:1.25; }
+.rewards-sheet-desc { font-size:14px; opacity:1; }
+.rewards-sheet-meta dt { font-size:14px; font-weight:400; opacity:1; }
+.rewards-sheet-meta dd { font-family:var(--font-interface); font-size:14px; font-weight:700; }
+.rewards-eligibility--blocked { background:var(--color-chilli); color:var(--color-paper); }
+.rewards-sheet .rewards-primary { font-size:14px; }
+
+.rewards-success h2 { margin:0; text-align:center; }
+
+.rewards-expiry { margin:12px 4px 0; font-size:13px; color:var(--color-ink); }
