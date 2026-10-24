@@ -29,5 +29,8 @@ export function sortCentres(
     return copy.sort((a, b) => a.name.localeCompare(b.name))
   }
 
-  return copy.sort((a, b) => distanceMeters(origin, a) - distanceMeters(origin, b))
+  // Calculate each distance once instead of repeating trigonometry for every sort comparison.
+  return copy.map((centre) => ({ centre, distance: distanceMeters(origin, centre) }))
+    .sort((a, b) => a.distance - b.distance)
+    .map(({ centre }) => centre)
 }

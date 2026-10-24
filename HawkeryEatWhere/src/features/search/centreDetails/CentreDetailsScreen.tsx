@@ -1,11 +1,14 @@
-﻿// The shared Centre Details Screen for one centre.
+import { isRouteLocation } from '../../../lib/routing'
+// The shared Centre Details Screen for one centre.
 // Search owns and builds it, and Home opens the same screen through the shared seam.
 // Optional fields that the dataset does not provide are omitted rather than filled in.
+import { useEffect, useRef, useState } from 'react'
 import type { CentreRecord, ClosureRecord, DatasetSource } from '../../../lib/centreData/models'
 import { AvailabilityIcon } from '../AvailabilityLabel'
 import { AVAILABILITY_LABELS, formatDistance } from '../format'
 import type { Availability } from '../logic/availability'
 import { distanceMeters, type Coordinates } from '../logic/distance'
+import SourceAttributionScreen from './SourceAttributionScreen'
 import './centreDetails.css'
 
 export type CentreDetailsProps = {
@@ -46,16 +49,32 @@ function CentreDetailsScreen({
   onDirections,
   onToggleFavourite,
 }: CentreDetailsProps) {
+  const [attributionOpen, setAttributionOpen] = useState(false)
+  const attributionLink = useRef<HTMLButtonElement>(null)
+  const attributionVisited = useRef(false)
+  useEffect(() => {
+    if (attributionOpen) attributionVisited.current = true
+    else if (attributionVisited.current) attributionLink.current?.focus()
+  }, [attributionOpen])
   const status = AVAILABILITY_LABELS[availability]
+  const canRoute = isRouteLocation({ latitude: centre.latitude, longitude: centre.longitude })
   const hasCoordinates = Number.isFinite(centre.latitude) && Number.isFinite(centre.longitude)
   const distance =
     searchLocation && hasCoordinates ? formatDistance(distanceMeters(searchLocation, centre)) : null
 
+  if (attributionOpen) return <SourceAttributionScreen source={source} isGoWhere={Boolean(centre.source)} onBack={() => setAttributionOpen(false)} />
+
   return (
     <section className="centre-details modal-panel" aria-labelledby="centre-details-title">
-      <button type="button" className="search-button search-button-quiet" onClick={onBack}>
-        Back to results
-      </button>
+      <header className="centre-details-toolbar">
+        <button type="button" className="centre-details-icon" aria-label="Back to results" onClick={onBack}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg>
+        </button>
+        <span>Location details</span>
+        <button type="button" className="centre-details-icon" aria-label={favouritePending ? 'Saving...' : isFavourite ? 'Remove from saved centres' : 'Save this centre'} aria-pressed={isFavourite} disabled={favouritePending} onClick={onToggleFavourite}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z" /></svg>
+        </button>
+      </header>
 
       {centre.photoUrl ? (
         <img
@@ -69,10 +88,14 @@ function CentreDetailsScreen({
         {centre.name}
       </h2>
 
-      <p className={`availability availability-${availability}`}>
+      {centre.centreType === 'hawker centre' ? <p className={`availability availability-${availability}`}>
         <AvailabilityIcon availability={availability} />
         {status} on {selectedDate}
-      </p>
+      </p> : <p className="centre-details-eligibility">Accepts CDC vouchers according to GoWhere.</p>}
+      {centre.budgetMeal ? <p className="centre-details-eligibility">Budget meals listed by GoWhere.</p> : null}
+
+      <section className="centre-details-section" aria-labelledby="centre-visit-heading">
+      <h3 id="centre-visit-heading" className="search-subtitle">Plan your visit</h3>
 
       <dl className="centre-details-list">
         {centre.address ? (
@@ -81,8 +104,8 @@ function CentreDetailsScreen({
             <dd>{centre.address}</dd>
           </>
         ) : null}
-        <dt>Centre type</dt>
-        <dd>{centre.centreType}</dd>
+        <dt>{centre.source ? 'Location type' : 'Centre type'}</dt>
+        <dd>{centre.centreType.charAt(0).toUpperCase() + centre.centreType.slice(1).toLowerCase()}</dd>
         {centre.stallCount !== null ? (
           <>
             <dt>Stalls</dt>
@@ -96,7 +119,10 @@ function CentreDetailsScreen({
           </>
         ) : null}
       </dl>
+      <p className="search-note">Please check your local maps for the most up-to-date opening hours before visiting.</p>
+      </section>
 
+      {centre.centreType === 'hawker centre' ? <section className="centre-details-section" aria-label="Scheduled closures">
       <h3 className="search-subtitle">Scheduled closures</h3>
       {closure && closure.periods.length > 0 ? (
         <ul className="centre-details-periods">
@@ -119,32 +145,22 @@ function CentreDetailsScreen({
         </p>
       ) : null}
 
-      <p className="search-note">
-        Data source:{' '}
-        <a href={source.url} target="_blank" rel="noreferrer">
-          data.gov.sg
-        </a>
-        . Publisher last updated {source.lastUpdatedAt.slice(0, 10)}.
-      </p>
+      </section> : null}
+
+      <footer className="centre-details-source">
+      <p className="search-note">Last retrieved {source.fetchedAt.slice(0, 10)}.</p>
+      <button ref={attributionLink} type="button" className="search-attribution-link" onClick={() => setAttributionOpen(true)}>
+        Data sources and attribution
+      </button>
+      </footer>
 
       <div className="centre-details-actions">
-        <button type="button" className="search-button" onClick={onDirections}>
+        <button type="button" className="search-button" disabled={!canRoute} onClick={onDirections}>
           Directions
         </button>
-        <button
-          type="button"
-          className="search-button search-button-quiet"
-          onClick={onToggleFavourite}
-          disabled={favouritePending}
-          aria-pressed={isFavourite}
-        >
-          {favouritePending
-            ? 'Saving...'
-            : isFavourite
-              ? 'Remove from saved centres'
-              : 'Save this centre'}
-        </button>
       </div>
+
+      {!canRoute ? <p className="search-error" role="status">Directions are unavailable because this location has no usable Singapore coordinates. The address remains available above.</p> : null}
 
       {favouriteError ? (
         <p className="search-error" role="status">

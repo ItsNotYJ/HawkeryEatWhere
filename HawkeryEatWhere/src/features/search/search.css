@@ -1,7 +1,6 @@
 /* Search screen three band layout. Colours, type, and spacing come from global tokens. */
 
-/* The screen fills the space above the bottom navigation. The control area and the
-   results area scroll inside it, so the map stays visible while the list moves. */
+/* Search fills the viewport. Controls and results overlay the map and scroll within their own bounds. */
 .search-screen {
   position: relative;
   display: flex;
@@ -608,8 +607,6 @@
 .search-pin-error { color: var(--color-chilli); font-weight: 600; }
 .search-map .search-centre-marker { display: grid; place-items: center; border: 2px solid var(--color-paper); border-radius: 12px; background: var(--color-chilli); box-shadow: 0 3px 9px rgb(41 37 31 / 28%); }
 .search-map .search-centre-marker.is-selected { background: var(--color-pandan); outline: 3px solid var(--color-paper); }
-.search-map .search-device-marker { display: grid; place-items: center; border: 3px solid var(--color-paper); border-radius: 50%; background: var(--color-pandan); box-shadow: 0 0 0 5px rgb(45 102 71 / 25%); }
-.search-device-marker span { width: 6px; height: 6px; border-radius: 50%; background: var(--color-paper); }
 .search-location-focus { position: absolute; z-index: 900; right: 12px; bottom: 72px; display: grid; width: 44px; height: 44px; place-items: center; border: 1px solid var(--color-pandan); border-radius: 50%; background: var(--color-paper); color: var(--color-pandan); box-shadow: 0 3px 12px rgb(41 37 31 / 18%); cursor: pointer; }
 .search-location-focus svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; }
 .search-location-focus:disabled { opacity: 0.5; cursor: default; }
@@ -636,3 +633,82 @@
 .search-surface.has-location-feedback .search-bottom,
 .search-surface.has-location-feedback .search-saved-panel { bottom: 148px; }
 .search-surface.has-location-feedback .search-controls { bottom: 154px; }
+
+.search-category-controls { position: absolute; bottom: 76px; left: 12px; right: 12px; z-index: 500; margin: 0 auto; width: min(100% - 24px, 500px); padding: 8px; border-radius: 12px; background: var(--color-paper); box-shadow: 0 2px 12px rgb(41 37 31 / 18%); }
+.search-category-toggle { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.search-category-toggle button { min-height: 44px; padding: 6px; border: 1px solid var(--color-clay); border-radius: 8px; color: var(--color-ink); background: var(--color-paper); font: inherit; font-size: 13px; cursor: pointer; }
+.search-category-toggle button[aria-pressed="true"] { color: var(--color-paper); background: var(--color-pandan); border-color: var(--color-pandan); }
+.search-merchant-option { display: flex; align-items: center; min-height: 44px; gap: 8px; font-size: 13px; }
+.search-merchant-option input { width: 20px; height: 20px; }
+.search-category-controls .search-note { margin: 4px; }
+.search-map .leaflet-control-attribution { max-width: 270px; }
+.search-map .leaflet-control-attribution img { display: inline-block; vertical-align: middle; }
+
+.search-location-focus { bottom: 208px; }
+.search-location-feedback { bottom: 200px; }
+.search-map-status { bottom: 200px; }
+.search-category-toggle button:focus-visible { outline: 3px solid var(--color-chilli); outline-offset: 2px; }
+.search-map .leaflet-bottom.leaflet-right { top: 76px; right: 12px; bottom: auto; }
+
+/* Keep each result bounded to the panel width, including long merchant names. */
+.search-bottom { overflow-x: hidden; }
+.search-results, .search-list, .search-list-item, .centre-row { min-width: 0; width: 100%; box-sizing: border-box; }
+.search-list-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 12px; padding: 12px; }
+.centre-row { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.centre-row-name { overflow-wrap: anywhere; text-align: left; }
+.centre-row-status { text-align: left; }
+.search-location-tags { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: 0.8125rem; font-weight: 600; color: var(--color-pandan); }
+.search-location-tags > span { display: block; padding: 2px 6px; border: 1px solid var(--color-clay); border-radius: 5px; background: var(--color-cream); }
+.centre-row-details { align-self: center; min-width: 70px; max-width: 86px; min-height: 44px; padding: 8px; border-left: 1px solid var(--color-clay); white-space: normal; }
+.search-results-pages { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 4px; padding: 4px 8px; background: var(--color-paper); border-bottom: 1px solid var(--color-clay); font-size: 0.8125rem; }
+.search-results-pages button { min-height: 44px; padding: 4px 8px; border: 1px solid var(--color-clay); border-radius: 6px; background: var(--color-paper); color: var(--color-pandan); font: inherit; cursor: pointer; }
+.search-results-pages button:disabled { opacity: 0.5; cursor: default; }
+
+/* Small visual faces retain a full touch target and distinct category symbols. */
+.search-map .search-centre-marker { display: grid; place-items: center; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.search-map .search-centre-marker.is-selected { background: transparent; outline: none; }
+.search-pin-face { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--color-paper); border-radius: 9px; background: var(--color-chilli); box-shadow: 0 2px 5px rgb(41 37 31 / 25%); }
+.search-pin-face svg { width: 19px; height: 19px; }
+.search-pin-supermarket .search-pin-face { background: var(--color-pandan); }
+.search-pin-budget .search-pin-face { background: #945216; }
+.search-pin-merchant .search-pin-face { background: #315B70; }
+.search-centre-marker.is-selected .search-pin-face { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+.search-map-cluster { display: grid; place-items: center; }
+.search-map-cluster > span { display: grid; place-items: center; min-width: 32px; height: 32px; padding: 0 3px; border: 2px solid var(--color-paper); border-radius: 50%; background: var(--color-ink); color: var(--color-paper); font-family: var(--font-interface); font-size: 12px; font-weight: 700; box-shadow: 0 2px 6px rgb(41 37 31 / 22%); }
+.search-cluster-choices { display: grid; max-height: 220px; overflow-y: auto; gap: 4px; }
+.search-cluster-choices button { min-height: 44px; border: 1px solid var(--color-clay); border-radius: 6px; background: var(--color-paper); color: var(--color-ink); text-align: left; font: inherit; overflow-wrap: anywhere; cursor: pointer; }
+.search-pin-bubble { overflow-wrap: anywhere; }
+.search-pin-actions { padding-top: 8px; border-top: 1px solid var(--color-clay); }
+.search-attribution-link { justify-self: start; min-height: 44px; padding: 4px 0; border: 0; background: transparent; color: var(--color-pandan); font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
+
+/* Search uses the scanner style shell, with the map extending behind compact controls. */
+.search-screen { height: 100svh; height: 100dvh; padding: 0; }
+.search-screen .search-surface { margin: 0; border: 0; border-radius: 0; }
+.search-top-band { top: calc(12px + env(safe-area-inset-top)); }
+.search-top-row { align-items: center; gap: 6px; }
+.search-back, .search-filter-button { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; padding: 10px; border: 1px solid var(--color-clay); border-radius: 50%; background: var(--color-paper); color: var(--color-pandan); box-shadow: 0 2px 8px rgb(41 37 31 / 15%); cursor: pointer; }
+.search-back svg, .search-filter-button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.search-filter-button[aria-expanded="true"] { color: var(--color-paper); background: var(--color-pandan); }
+.search-top-row .search-bookmarks { width: 44px; height: 44px; flex-basis: 44px; }
+.search-top-row .search-input { min-width: 0; padding-inline: 12px; }
+.search-top-row .search-suggestions { width: min(calc(100% + 50px), calc(100vw - 24px)); }
+.search-map-dock { position: absolute; z-index: 900; bottom: calc(12px + env(safe-area-inset-bottom)); left: 12px; right: 12px; width: min(calc(100% - 24px), 460px); margin-inline: auto; padding: 4px; border: 1px solid var(--color-clay); border-radius: 18px; background: var(--color-paper); box-shadow: 0 3px 14px rgb(41 37 31 / 18%); }
+.search-map-dock .search-category-controls { position: static; width: auto; padding: 0; margin: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.search-map-dock .search-category-toggle { gap: 2px; }
+.search-map-dock .search-category-toggle button { min-height: 44px; padding: 4px; border-color: transparent; border-radius: 13px; font-size: 12px; white-space: nowrap; }
+.search-map-dock .search-bottom-actions { position: static; display: flex; gap: 4px; padding-top: 4px; }
+.search-map-dock .search-bottom-actions .search-button { min-height: 44px; padding: 4px 10px; border: 0; border-radius: 12px; box-shadow: none; font-size: 13px; }
+.search-map-dock .search-bottom-actions .search-button:first-child { background: var(--color-cream); }
+.search-map-dock .search-bottom-actions .search-button[aria-expanded="true"] { background: var(--color-pandan); color: var(--color-paper); }
+.search-location-focus { bottom: calc(124px + env(safe-area-inset-bottom)); }
+.search-bottom, .search-saved-panel, .search-surface.has-location-feedback .search-bottom, .search-surface.has-location-feedback .search-saved-panel { bottom: calc(120px + env(safe-area-inset-bottom)); max-height: min(42dvh, 340px); }
+.search-controls, .search-surface.has-location-feedback .search-controls { position: absolute; bottom: auto; top: 56px; right: 0; left: 0; max-height: calc(100dvh - 210px); }
+.search-location-feedback, .search-map-status { bottom: calc(124px + env(safe-area-inset-bottom)); right: 64px; }
+.search-map .leaflet-bottom.leaflet-right { top: calc(66px + env(safe-area-inset-top)); }
+.search-surface:has(.search-bottom) .search-location-focus,
+.search-surface:has(.search-saved-panel) .search-location-focus { visibility: hidden; }
+
+.search-map-tools { position: absolute; z-index: 900; right: 12px; bottom: calc(124px + env(safe-area-inset-bottom)); display: grid; gap: 6px; }
+.search-map-tools .search-location-focus { position: static; }
+.search-surface:has(.search-bottom) .search-map-tools,
+.search-surface:has(.search-saved-panel) .search-map-tools { visibility: hidden; }

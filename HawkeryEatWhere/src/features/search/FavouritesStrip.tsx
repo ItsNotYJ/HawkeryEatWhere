@@ -48,10 +48,10 @@ function FavouritesStrip({
               <button type="button" className="favourite-item" aria-label={`View Details for ${centre.name}`} onClick={() => onOpen(centre.id)}>
                 <span className="favourite-summary">
                   <span className="favourite-name">{centre.name}</span>
-                  <AvailabilityLabel
+                  {centre.source ? <span>CDC accepted</span> : <AvailabilityLabel
                     availability={availabilityOf(centre)}
                     className="favourite-status"
-                  />
+                  />}
                 </span>
                 <span className="favourite-action">View Details</span>
               </button>
