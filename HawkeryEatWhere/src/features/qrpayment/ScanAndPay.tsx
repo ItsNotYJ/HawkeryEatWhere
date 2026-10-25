@@ -10,20 +10,22 @@ import type { CdcWallet } from './models'
 import { formatCentsToSgd, parseSgdToCents, POINTS_PER_SGD, TRANSACTION_LIMIT_CENTS, validateAllocation } from './money'
 import ErrorPopup from './ErrorPopup'
 import ConfirmPaymentSlider from './ConfirmPaymentSlider'
-import PaymentMethodSheet, { PaymentMethodIcon, type PaymentMethod } from './PaymentMethodSheet'
+import PaymentMethodSheet, { PaymentMethodIcon } from './PaymentMethodSheet'
+import type { PaymentMethod } from './paymentMethods'
 import PayNowPayment, { type PayNowAuthorization } from './PayNowPayment'
 
 const PaymentProgress = lazy(() => import('./PaymentProgress'))
 
-type Props = { fullScreen?: boolean; wallet: CdcWallet | null; refreshWallet: () => Promise<CdcWallet | null>; enabled: boolean; onCommitted: (transactionId: string) => Promise<void> }
-export default function ScanAndPay({ fullScreen = false, wallet: initialWallet, refreshWallet, enabled, onCommitted }: Props) {
+type Props = { defaultPaymentMethod?: PaymentMethod | null; fullScreen?: boolean; wallet: CdcWallet | null; refreshWallet: () => Promise<CdcWallet | null>; enabled: boolean; onCommitted: (transactionId: string) => Promise<void> }
+export default function ScanAndPay({ defaultPaymentMethod = null, fullScreen = false, wallet: initialWallet, refreshWallet, enabled, onCommitted }: Props) {
   const uid = auth?.currentUser?.uid ?? ''
   const wallet = initialWallet
   const [pending, setPending] = useState<CommitInput<PurchasePayload> | null>(() => readPendingPurchase(uid))
   const [merchant, setMerchant] = useState<Merchant | null>(() => merchantSeed.find(m => m.id === pending?.payload.merchantId) ?? null)
   const [stage, setStage] = useState<'scan' | 'checkout'>(pending ? 'checkout' : 'scan')
   const [methodOpen, setMethodOpen] = useState(false)
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null)
+  const [chosenPaymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null)
+  const paymentMethod = chosenPaymentMethod ?? defaultPaymentMethod
   const [amount, setAmount] = useState(pending ? formatCentsToSgd(pending.payload.amountCents) : '')
   const [useCdc, setUseCdc] = useState(Boolean(pending && pending.payload.allocation.generalCents + pending.payload.allocation.supermarketCents > 0))
   const [cdcAmount, setCdcAmount] = useState(pending ? formatCentsToSgd(pending.payload.allocation.generalCents + pending.payload.allocation.supermarketCents) : '0')

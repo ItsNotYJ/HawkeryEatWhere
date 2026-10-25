@@ -2,9 +2,20 @@ import { useState } from 'react'
 import SimulatedValue from '../../components/SimulatedValue'
 import { expiringSoon } from './cdcWalletService'
 import CdcCoinJar from './CdcCoinJar'
+import GeneralWallet from './GeneralWallet'
+import type { PaymentMethod } from './paymentMethods'
 import type { CdcWallet, PaymentTransaction, WalletEvent } from './models'
 
 type Props = {
+  defaultPaymentMethod?: PaymentMethod | null
+  preferenceLoading?: boolean
+  savingPreference?: boolean
+  preferenceMessage?: string
+  preferenceError?: string
+  onSavePaymentMethod?: (method: PaymentMethod) => Promise<void>
+  onRetryPreferences?: () => void
+  transactionsLoaded?: boolean
+  onRetryTransactions?: () => void
   wallet: CdcWallet | null
   events: WalletEvent[]
   transactions: PaymentTransaction[]
@@ -17,14 +28,14 @@ type Props = {
   onGenerate: () => void
   onReceipt: (id: string) => void
 }
-export default function CdcWalletView({ wallet, events, transactions, loading, walletLoaded, linking, onBack, onUnlink, onLink, onGenerate, onReceipt }: Props) {
+export default function CdcWalletView({ defaultPaymentMethod = null, preferenceLoading = false, savingPreference = false, preferenceMessage = '', preferenceError = '', onSavePaymentMethod, onRetryPreferences, transactionsLoaded = true, onRetryTransactions, wallet, events, transactions, loading, walletLoaded, linking, onBack, onUnlink, onLink, onGenerate, onReceipt }: Props) {
   const [settings, setSettings] = useState(false)
   const [confirmUnlink, setConfirmUnlink] = useState(false)
   const [unlinking, setUnlinking] = useState(false)
   const [unlinkMessage, setUnlinkMessage] = useState('')
   const [unlinkError, setUnlinkError] = useState('')
   const [allHistory, setAllHistory] = useState(false)
-  const [category, setCategory] = useState<'general' | 'supermarket'>('general')
+  const [category, setCategory] = useState<'overview' | 'general' | 'supermarket'>('overview')
   const [now] = useState(Date.now)
   const warning = wallet ? expiringSoon(wallet, now) : null
   const categoryName = category === 'general' ? 'General CDC Vouchers' : 'Supermarket CDC Vouchers'
@@ -35,8 +46,8 @@ export default function CdcWalletView({ wallet, events, transactions, loading, w
   const credited = history.reduce((total, event) => total + (event.kind === 'credit' ? Math.max(0, event[deltaField]) : 0), 0)
   return <div className="qrpayment-screen qr-wallet-screen qr-wallet">
     <header className="qr-wallet-header">
-      <button className="qr-wallet-icon" type="button" aria-label={settings ? 'Back to CDC wallet' : 'Back to scanner'} onClick={() => settings ? setSettings(false) : onBack()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg></button>
-      <h1>{settings ? 'Wallet settings' : 'CDC Wallet'}</h1>
+      <button className="qr-wallet-icon" type="button" aria-label={settings ? 'Back to Wallet' : 'Back to scanner'} onClick={() => settings ? setSettings(false) : onBack()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg></button>
+      <h1>{settings ? 'Wallet settings' : 'Wallet'}</h1>
       {!settings && <button className="qr-wallet-icon" type="button" aria-label="Wallet settings" onClick={() => setSettings(true)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3-.7 3-2.6 1-2.7-.8-2 3.5 2 2.1v2.4l-2 2.1 2 3.5 2.7-.8 2.6 1L9 22h4l.7-3 2.6-1 2.7.8 2-3.5-2-2.1v-2.4l2-2.1-2-3.5-2.7.8-2.6-1L13 3z" /><circle cx="11" cy="12.5" r="3" /></svg></button>}
     </header>
     {settings ? <section className="qr-wallet-settings">
@@ -70,17 +81,18 @@ export default function CdcWalletView({ wallet, events, transactions, loading, w
         <button type="button" disabled={loading || linking || !walletLoaded} onClick={onLink}>{linking ? 'Linking wallet' : 'Link CDC Wallet'}</button>
       </>}
     </section> : <>
+      <div className="qr-wallet-tabs qr-wallet-sections" role="tablist" aria-label="Wallet sections">
+        {(['overview', 'general', 'supermarket'] as const).map(value => <button key={value} id={`qr-wallet-tab-${value}`} type="button" role="tab" aria-selected={category === value} aria-controls="qr-wallet-balance" tabIndex={category === value ? 0 : -1} onClick={() => { setCategory(value); setAllHistory(false) }} onKeyDown={event => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+          event.preventDefault()
+          const tabs = ['overview', 'general', 'supermarket'] as const
+          const next = event.key === 'Home' ? 'overview' : event.key === 'End' ? 'supermarket' : tabs[(tabs.indexOf(value) + (event.key === 'ArrowRight' ? 1 : 2)) % tabs.length]
+          setCategory(next); setAllHistory(false)
+          document.getElementById(`qr-wallet-tab-${next}`)?.focus()
+        }}>{value === 'overview' ? 'General' : value === 'general' ? 'General CDC' : 'Supermarket CDC'}</button>)}
+      </div>
+      {category === 'overview' ? <GeneralWallet defaultPaymentMethod={defaultPaymentMethod} preferenceLoading={preferenceLoading} savingPreference={savingPreference} preferenceMessage={preferenceMessage} preferenceError={preferenceError} onSavePaymentMethod={onSavePaymentMethod} onRetryPreferences={onRetryPreferences} transactions={transactions} loading={loading} transactionsLoaded={transactionsLoaded} onRetryTransactions={onRetryTransactions} onReceipt={onReceipt} /> : <>
       <section className="qr-wallet-remaining" aria-label="Remaining CDC vouchers">
-        <div className="qr-wallet-tabs" role="tablist" aria-label="CDC voucher category">
-          {(['general', 'supermarket'] as const).map(value => <button key={value} id={`qr-wallet-tab-${value}`} type="button" role="tab" aria-selected={category === value} aria-controls="qr-wallet-balance" tabIndex={category === value ? 0 : -1} onClick={() => { setCategory(value); setAllHistory(false) }} onKeyDown={event => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-            event.preventDefault()
-            const next = event.key === 'Home' ? 'general' : event.key === 'End' ? 'supermarket' : category === 'general' ? 'supermarket' : 'general'
-            setCategory(next)
-            setAllHistory(false)
-            document.getElementById(`qr-wallet-tab-${next}`)?.focus()
-          }}>{value === 'general' ? 'General CDC' : 'Supermarket CDC'}</button>)}
-        </div>
         <div id="qr-wallet-balance" className="qr-wallet-balance" role="tabpanel" aria-labelledby={`qr-wallet-tab-${category}`} tabIndex={0}>
         <CdcCoinJar key={category} balance={remaining} credited={credited} />
         {wallet ? <><strong>SGD <SimulatedValue label="" cents={remaining} /></strong><p className="qr-wallet-caption">{categoryName} · Simulated</p><p className="qr-wallet-expiry">{expiry <= now ? 'Expired' : 'Expires'} {new Date(expiry).toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric' })}</p></> : <>
@@ -102,6 +114,7 @@ export default function CdcWalletView({ wallet, events, transactions, loading, w
         </div>
         {!loading && history.length > 5 && <button className="qr-wallet-history-toggle" type="button" aria-expanded={allHistory} aria-controls="qr-wallet-history-list" onClick={() => setAllHistory(!allHistory)}>{allHistory ? 'View less' : 'View all'}</button>}
       </section>
+      </>}
     </>}
   </div>
 }

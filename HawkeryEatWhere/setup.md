@@ -185,3 +185,10 @@ Checkout uses a fixed internal 1000 SGD cap and earns 1.5 Hawker Points per doll
 The supplied loading, success and failure JSON animations live under src/features/qrpayment/animations and use the installed lottie web lightweight player. They are local assets and do not require a remote animation service. Run npm ci to install the locked dependency. The progress screen loads when checkout is confirmed and respects reduced motion. Success offers View receipt and failure offers a return to the saved checkout.
 
 Deploy commitSimulatedPurchase and redeemCdcQr after building Functions to apply the shared points rate and purchase cap to both payment paths. Frontend changes alone do not update deployed Functions. Local tests use the existing demo emulator project and do not change live accounts.
+
+
+## Wallet payment preferences
+
+Wallet now opens a General tab before its two CDC voucher tabs. It saves the supported default method at users/{uid}/preferences/payment in Firestore and preselects that choice at checkout. The preference uses the configured Firebase project even when purchases use local simulation. No payment credentials are collected.
+
+Deploy the updated Firestore Rules to allow owner reads and supported preference writes. From the frontend root, run npx firebase deploy with the intended project and only firestore rules selected. This feature does not require another Functions deployment. A failed preference read or save leaves manual checkout selection available.

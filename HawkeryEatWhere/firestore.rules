@@ -21,6 +21,13 @@ service cloud.firestore {
         && request.resource.data.displayName.size() >= 1
         && request.resource.data.displayName.size() <= 50;
 
+      match /preferences/payment {
+        allow get: if owns(userId);
+        allow create, update: if owns(userId)
+          && request.resource.data.keys().hasOnly(['defaultPaymentMethod'])
+          && request.resource.data.defaultPaymentMethod in ['Debit / Credit Card', 'Google Pay', 'Apple Pay', 'PayNow'];
+      }
+
       match /wallet/cdc { allow get: if owns(userId); }
       match /cdcQrPayments/active { allow get: if owns(userId); }
       match /walletEvents/{eventId} { allow read: if owns(userId); }

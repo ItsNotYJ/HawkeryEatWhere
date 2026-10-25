@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react'
 
-const paymentMethods = ['Debit / Credit Card', 'Google Pay', 'Apple Pay', 'PayNow'] as const
-export type PaymentMethod = typeof paymentMethods[number]
+import { paymentMethods, type PaymentMethod } from './paymentMethods'
 
 export function PaymentMethodIcon({ method }: { method: PaymentMethod }) {
   if (method === 'Debit / Credit Card') return <svg className="qr-payment-icon" viewBox="0 0 48 32" aria-hidden="true"><rect x="1" y="1" width="46" height="30" rx="5" fill="#FFFDF8" stroke="currentColor" strokeWidth="2" /><path d="M2 10h44" stroke="currentColor" strokeWidth="5" /><circle cx="30" cy="23" r="5" fill="#B93B2D" /><circle cx="37" cy="23" r="5" fill="#E9A33B" /></svg>
@@ -19,7 +18,7 @@ export default function PaymentMethodSheet({ open, selected, onSelect, onClose }
   return <dialog ref={dialog} className="qr-method-sheet" aria-labelledby="payment-method-title" onCancel={onClose} onClick={event => { if (event.target === event.currentTarget) onClose() }}>
     <div className="qr-method-sheet-content">
       <header><h3 id="payment-method-title">Payment method</h3><button type="button" aria-label="Close payment methods" onClick={onClose}>×</button></header>
-      <p>Choose how to pay the remaining amount.</p>
+      <p>Choose a payment method.</p>
       <div className="qr-method-choices">{paymentMethods.map(method => <button type="button" key={method} aria-label={method} aria-pressed={selected === method} onClick={() => onSelect(method)}><PaymentMethodIcon method={method} /><span>{method}</span><span aria-hidden="true">{selected === method ? '✓' : '›'}</span></button>)}</div>
     </div>
   </dialog>

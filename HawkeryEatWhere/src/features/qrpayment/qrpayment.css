@@ -620,3 +620,21 @@
   .qr-checkout .qr-cdc-amount { animation: none; }
 }
 .qrpayment-screen .qr-checkout-validation[role='status'] { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: .8125rem; }
+
+/* Wallet preferences and all merchant purchases share the default General tab. */
+.qrpayment-screen.qr-wallet-screen { grid-template-rows: auto auto auto minmax(0, 1fr); }
+.qr-wallet-screen > .qr-wallet-sections { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block: var(--space-2) var(--space-4); }
+.qrpayment-screen .qr-wallet-sections button { padding-inline: var(--space-1); font-size: .8125rem; line-height: 1.3; }
+.qr-wallet-screen > .qr-wallet-settings { grid-row: 2 / 5; }
+.qr-wallet-default { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding-bottom: var(--space-6); text-align: center; }
+.qr-wallet-card-art { width: min(200px, 55vw); height: auto; max-height: 21dvh; margin-block: var(--space-2); animation: qr-wallet-card-enter 500ms ease-out both, qr-wallet-card-float 4s 500ms ease-in-out infinite; }
+.qr-wallet-default h2 { margin: 0; font-size: 1rem; }
+.qrpayment-screen .qr-wallet-default-method { display: flex; width: 100%; gap: var(--space-3); min-height: 60px; padding: var(--space-3); border-color: var(--color-clay); background: var(--color-paper); color: var(--color-ink); text-align: left; }
+.qr-wallet-default-method > span:first-of-type { flex: 1; }
+.qr-wallet-default p { margin: 0; font-size: .8125rem; }
+.qr-wallet-default small { color: var(--color-pandan); font-size: .75rem; }
+.qr-wallet-default [role='alert'] { color: var(--color-chilli); }
+@keyframes qr-wallet-card-enter { from { opacity: 0; transform: translateY(12px) rotate(-6deg); } to { opacity: 1; transform: translateY(0) rotate(0); } }
+@keyframes qr-wallet-card-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .qr-wallet-card-art { animation: none; } }
+.qrpayment-screen .qr-wallet-default [role='status'] { margin: 0; padding: 0; border: 0; background: transparent; color: var(--color-pandan); }

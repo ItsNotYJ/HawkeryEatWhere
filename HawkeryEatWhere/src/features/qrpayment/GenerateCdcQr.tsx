@@ -79,7 +79,7 @@ export default function GenerateCdcQr({ wallet, onBack, onPaid }: { wallet: CdcW
   }
   return <section className="qrpayment-screen qr-generate-screen">
     <header className="qr-wallet-header">
-      <button className="qr-wallet-icon" type="button" aria-label="Back to CDC wallet" onClick={onBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg></button>
+      <button className="qr-wallet-icon" type="button" aria-label="Back to Wallet" onClick={onBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg></button>
       <h1>CDC QR</h1>
     </header>
     <div className="qr-wallet-tabs" role="tablist" aria-label="CDC QR voucher category">

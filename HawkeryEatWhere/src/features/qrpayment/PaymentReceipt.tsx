@@ -1,11 +1,11 @@
 import type { DigitalReceipt } from './models'
 import { formatCentsToSgd } from './money'
 
-export default function PaymentReceipt({ receipt, onHome }: { receipt: DigitalReceipt; onHome: () => void }) {
+export default function PaymentReceipt({ receipt, onHome, returnLabel = 'Return to Home' }: { receipt: DigitalReceipt; onHome: () => void; returnLabel?: string }) {
   const paidAt = new Date(receipt.at)
   const paymentParts = Object.entries({ 'CDC vouchers': receipt.cdcAppliedCents, 'Other payment': receipt.allocation.otherCents, ...(receipt.allocation.cashCents > 0 ? { Cash: receipt.allocation.cashCents } : {}), ...(receipt.voucherAppliedCents > 0 ? { Voucher: receipt.voucherAppliedCents } : {}) }).filter(([, cents]) => cents > 0)
   return <div className="qrpayment-screen qr-completion-screen">
-    <header className="qr-checkout-header"><button type="button" className="qr-checkout-back" aria-label="Return to Home" onClick={onHome}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg></button><h1>Payment complete</h1></header>
+    <header className="qr-checkout-header"><button type="button" className="qr-checkout-back" aria-label={returnLabel} onClick={onHome}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg></button><h1>Payment complete</h1></header>
     <section className="qr-receipt qr-completion-receipt" aria-label="Digital receipt">
       <header className="qr-receipt-heading">
         <p className="qr-receipt-brand">HawkeryEatWhere</p>
