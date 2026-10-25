@@ -166,7 +166,7 @@ export function createStubOperations(deps: StubDeps = {}): CrossFeatureOperation
           if (!Number.isSafeInteger(limit) || limit <= 0 || limit > 9_999_999) return err<PurchaseResult>('validation')
           const merchant = merchantSeed.find(m => m.id === p.merchantId)
           const voucher = draft.vouchers.find(v => v.voucherId === p.voucherId)
-          if (!merchant || !validateAllocation(p.amountCents, p.allocation) || p.amountCents > (p.transactionLimitCents ?? TRANSACTION_LIMIT_CENTS) || (!merchant.isSupermarket && supermarketCents > 0) || Boolean(p.voucherId) !== (voucherCents > 0)) return err<PurchaseResult>('validation')
+          if (!merchant || !validateAllocation(p.amountCents, p.allocation) || p.amountCents > Math.min(limit, TRANSACTION_LIMIT_CENTS) || (!merchant.isSupermarket && supermarketCents > 0) || Boolean(p.voucherId) !== (voucherCents > 0)) return err<PurchaseResult>('validation')
           if (voucherCents > 0 && (!voucher || voucher.used || voucher.valueCents !== voucherCents || (voucher.expiry !== undefined && voucher.expiry <= Date.now()))) return err<PurchaseResult>('conflict')
           const nextGeneral = draft.walletGeneralCents - generalCents
           const nextSupermarket = draft.walletSupermarketCents - supermarketCents

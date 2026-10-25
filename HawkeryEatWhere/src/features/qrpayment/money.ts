@@ -1,6 +1,6 @@
 import type { PurchasePayload } from '../../contract/featureInterfaces'
 export const TRANSACTION_LIMIT_CENTS = 100_000
-export const POINTS_PER_SGD = 1
+export const POINTS_PER_SGD = 1.5
 export type Allocation = PurchasePayload['allocation']
 export type MoneyResult = { ok: true; cents: number } | { ok: false; reason: 'empty' | 'nonpositive' | 'too_many_dp' | 'over_limit' }
 /** Parses decimal SGD without floating point rounding. The optional limit is in cents. */

@@ -1,17 +1,26 @@
-import SimulatedValue from '../../components/SimulatedValue'
 import type { DigitalReceipt } from './models'
+import { formatCentsToSgd } from './money'
 
 export default function PaymentReceipt({ receipt, onHome }: { receipt: DigitalReceipt; onHome: () => void }) {
+  const paidAt = new Date(receipt.at)
+  const paymentParts = Object.entries({ 'CDC vouchers': receipt.cdcAppliedCents, 'Other payment': receipt.allocation.otherCents, ...(receipt.allocation.cashCents > 0 ? { Cash: receipt.allocation.cashCents } : {}), ...(receipt.voucherAppliedCents > 0 ? { Voucher: receipt.voucherAppliedCents } : {}) }).filter(([, cents]) => cents > 0)
   return <div className="qrpayment-screen qr-completion-screen">
     <header className="qr-checkout-header"><button type="button" className="qr-checkout-back" aria-label="Return to Home" onClick={onHome}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg></button><h1>Payment complete</h1></header>
     <section className="qr-receipt qr-completion-receipt" aria-label="Digital receipt">
-      <span className="qr-receipt-check" aria-hidden="true">✓</span>
-      <h2>{receipt.merchantName}</h2><p>Stall {receipt.stallNumber} · {receipt.centreId}</p>
-      <p className="qr-receipt-date">{new Date(receipt.at).toLocaleString()}</p>
-      <div className="qr-receipt-total"><span>Total paid, SGD</span><SimulatedValue label="" cents={receipt.amountCents} /></div>
-      <dl>{Object.entries({ 'CDC vouchers': receipt.cdcAppliedCents, 'Other payment': receipt.allocation.otherCents, ...(receipt.allocation.cashCents > 0 ? { Cash: receipt.allocation.cashCents } : {}), ...(receipt.voucherAppliedCents > 0 ? { Voucher: receipt.voucherAppliedCents } : {}) }).map(([label, cents]) => <div key={label}><dt>{label}</dt><dd>SGD <SimulatedValue label="" cents={cents} /></dd></div>)}</dl>
-      <p className="qr-points">✦ +{receipt.pointsEarned} Hawker Points</p>
-      <p className="qr-receipt-id">Receipt {receipt.transactionId}</p>
+      <header className="qr-receipt-heading">
+        <p className="qr-receipt-brand">HawkeryEatWhere</p>
+        <h2>{receipt.merchantName}</h2>
+        <p>Stall {receipt.stallNumber} · {receipt.centreId}</p>
+        <p className="qr-receipt-date"><time dateTime={paidAt.toISOString()}>{paidAt.toLocaleString('en-SG', { timeZone: 'Asia/Singapore', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })} SGT</time></p>
+      </header>
+      <div className="qr-receipt-total"><span>Total paid</span><strong>SGD {formatCentsToSgd(receipt.amountCents)}</strong></div>
+      <h3 className="qr-receipt-breakdown-title">Paid with</h3>
+      <dl>{paymentParts.map(([label, cents]) => <div key={label}><dt>{label}</dt><dd>SGD {formatCentsToSgd(cents)}</dd></div>)}</dl>
+      <p className="qr-receipt-points"><span>Hawker Points earned</span><strong>+{receipt.pointsEarned}</strong></p>
+      <footer className="qr-receipt-footer">
+        <p className="qr-receipt-id"><span>Receipt No.:</span><span>{receipt.transactionId}</span></p>
+        <p className="qr-receipt-simulation">Simulated payment</p>
+      </footer>
     </section>
   </div>
 }

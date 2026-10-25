@@ -14,7 +14,7 @@ export type PurchaseProgressHook = (transaction: Transaction, uid: string, paylo
 // ponytail, progress rules belong to trails and rewards. Their hook must read first and apply writes in this transaction at merge.
 const noProgress: PurchaseProgressHook = async () => ({ apply: () => {} })
 
-/** Commits an authenticated simulated purchase atomically. Invalid inputs and failed writes return typed errors. */
+/** Commits an authenticated simulated purchase atomically. Invalid inputs and failed writes return typed errors. Purchases are capped internally and points use the shared earning rate. */
 export async function commitPurchase(uid: string | undefined, input: CommitInput<PurchasePayload>, progressHook: PurchaseProgressHook = noProgress): Promise<OperationResult<PurchaseResult>> {
   if (!uid) return error('unauthenticated')
   if (!input || typeof input.requestId !== 'string' || !input.requestId.trim()) return error('missing_request_id')
@@ -29,7 +29,7 @@ export async function commitPurchase(uid: string | undefined, input: CommitInput
       const p = input.payload
       const merchant = merchantSeed.find(m => m.id === p?.merchantId)
       const limit = p?.transactionLimitCents ?? TRANSACTION_LIMIT_CENTS
-      if (!p || !merchant || !Number.isSafeInteger(limit) || limit <= 0 || limit > 9_999_999 || !validateAllocation(p.amountCents, p.allocation) || p.amountCents > limit || (!merchant.isSupermarket && p.allocation.supermarketCents > 0) || Boolean(p.voucherId) !== (p.allocation.voucherCents > 0) || (p.voucherId && !/^[a-zA-Z0-9_-]{1,128}$/.test(p.voucherId))) return error<PurchaseResult>('validation')
+      if (!p || !merchant || !Number.isSafeInteger(limit) || limit <= 0 || limit > 9_999_999 || !validateAllocation(p.amountCents, p.allocation) || p.amountCents > Math.min(limit, TRANSACTION_LIMIT_CENTS) || (!merchant.isSupermarket && p.allocation.supermarketCents > 0) || Boolean(p.voucherId) !== (p.allocation.voucherCents > 0) || (p.voucherId && !/^[a-zA-Z0-9_-]{1,128}$/.test(p.voucherId))) return error<PurchaseResult>('validation')
       const walletRef = owner.collection('wallet').doc('cdc')
       const pointsRef = owner.collection('loyalty').doc('points')
       const walletSnapshot = await transaction.get(walletRef)

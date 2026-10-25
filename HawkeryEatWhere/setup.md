@@ -176,3 +176,12 @@ Deployment is a separate operator action. This code change does not deploy the c
 A current device position can be reused, or the user can explicitly request a fresh position. Denied or unavailable location access has a postal code fallback using the existing MapTiler key. The discovery default at S570320 is never treated as the user starting point. Postal code origins are approximate area locations. The route preview includes travel estimates, numbered steps and a full map control. The planner shows an editable starting postal code or the granted device location, followed by a read only destination field. Tap the arrow handle or drag it vertically to hide or restore the entire planner. Enlarge opens the map across the full viewport. Its back icon or Escape restores the planner without another route request. The same golden device marker used in Search sits above route markers. The focus control below zoom centres the map on the actual device position, independently of a postal route origin. It is disabled when device location is unavailable. It is not live navigation. Confirm local access, signs and conditions before travelling.
 
 Verification covers request validation, authenticated callable guards, official geometry parsing, token reuse and refresh, upstream errors, postal origins, stale responses and closed centre continuation. Use the normal frontend test command and the functions build. Live route verification requires a deployed callable and configured OneMap secrets.
+
+
+## Checkout validation and payment animations
+
+Checkout uses a fixed internal 1000 SGD cap and earns 1.5 Hawker Points per dollar, rounded down once per purchase. Invalid amounts or payment allocations disable the confirmation slider. Enabling CDC reveals the exact amount input below the switch. Existing receipts and points are preserved.
+
+The supplied loading, success and failure JSON animations live under src/features/qrpayment/animations and use the installed lottie web lightweight player. They are local assets and do not require a remote animation service. Run npm ci to install the locked dependency. The progress screen loads when checkout is confirmed and respects reduced motion. Success offers View receipt and failure offers a return to the saved checkout.
+
+Deploy commitSimulatedPurchase and redeemCdcQr after building Functions to apply the shared points rate and purchase cap to both payment paths. Frontend changes alone do not update deployed Functions. Local tests use the existing demo emulator project and do not change live accounts.
