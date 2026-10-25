@@ -141,3 +141,41 @@ test('rules enforce the 1 to 50 display name bound', async () => {
   const empty = rules.authenticatedContext('rule-empty', { email: 'rule-empty@example.com' }).firestore()
   await assertFails(setDoc(doc(empty, 'users', 'rule-empty'), { displayName: '', createdAt: serverTimestamp() }))
 })
+
+test('payment preferences persist per account and reject unsupported methods', async () => {
+  await authService.signOutCurrentUser()
+  const { user } = await authService.createAccountWithEmail('payment-preference@example.com', 'password123', 'Payment preference')
+  const preferences = await import('../src/features/qrpayment/paymentPreferencesService')
+  expect(await preferences.readDefaultPaymentMethod(user.uid)).toBeNull()
+  await preferences.saveDefaultPaymentMethod(user.uid, 'Google Pay')
+  expect(await preferences.readDefaultPaymentMethod(user.uid)).toBe('Google Pay')
+  expect((await getDoc(doc(db, 'users', user.uid, 'preferences', 'payment'))).data()).toEqual({ defaultPaymentMethod: 'Google Pay' })
+  await preferences.saveDefaultPaymentMethod(user.uid, 'PayNow')
+  expect(await preferences.readDefaultPaymentMethod(user.uid)).toBe('PayNow')
+  await authService.signOutCurrentUser()
+  await authService.signInWithEmail('payment-preference@example.com', 'password123')
+  expect(await preferences.readDefaultPaymentMethod(user.uid)).toBe('PayNow')
+  await expect(preferences.saveDefaultPaymentMethod(user.uid, 'Cash' as never)).rejects.toThrow('supported')
+  await expect(preferences.readDefaultPaymentMethod('another-account')).rejects.toThrow('Sign in')
+  await authService.signOutCurrentUser()
+  await expect(preferences.readDefaultPaymentMethod(user.uid)).rejects.toThrow('Sign in')
+})
+
+test('payment preference rules allow only the owner and exact supported preference schema', async () => {
+  const owner = rules.authenticatedContext('preference-owner').firestore()
+  const other = rules.authenticatedContext('preference-other').firestore()
+  const stranger = rules.unauthenticatedContext().firestore()
+  const path = ['users', 'preference-owner', 'preferences', 'payment'] as const
+  const preference = doc(owner, ...path)
+  for (const defaultPaymentMethod of ['Debit / Credit Card', 'Google Pay', 'Apple Pay', 'PayNow']) {
+    await assertSucceeds(setDoc(preference, { defaultPaymentMethod }))
+    await assertSucceeds(getDoc(preference))
+  }
+  await assertFails(setDoc(preference, { defaultPaymentMethod: 'Cash' }))
+  await assertFails(setDoc(preference, {}))
+  await assertFails(setDoc(preference, { defaultPaymentMethod: 'Google Pay', cardNumber: 'not-permitted' }))
+  await assertFails(setDoc(doc(other, ...path), { defaultPaymentMethod: 'Google Pay' }))
+  await assertFails(getDoc(doc(other, ...path)))
+  await assertFails(getDoc(doc(stranger, ...path)))
+  await assertFails(setDoc(doc(stranger, ...path), { defaultPaymentMethod: 'Google Pay' }))
+})

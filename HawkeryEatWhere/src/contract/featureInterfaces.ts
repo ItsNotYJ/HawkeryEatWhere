@@ -27,7 +27,15 @@ export type OperationResult<R> =
 export type PurchasePayload = {
   merchantId: string
   amountCents: Cents
-  allocation: { generalCents: Cents; supermarketCents: Cents } // sums to amountCents
+  allocation: {
+    generalCents: Cents
+    supermarketCents: Cents
+    voucherCents: Cents
+    otherCents: Cents
+    cashCents: Cents
+  } // sums to amountCents
+  voucherId?: string
+  transactionLimitCents?: Cents
 }
 export type PurchaseResult = {
   transactionId: string

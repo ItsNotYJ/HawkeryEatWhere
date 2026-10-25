@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
+    "api/gowhere-data.ts": { "maxDuration": 30 },
     "api/centre-data.ts": {
       "maxDuration": 30
     }

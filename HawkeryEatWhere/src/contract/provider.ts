@@ -12,5 +12,5 @@ const developmentOperations: CrossFeatureOperations = {
 }
 
 export function getOperations(): CrossFeatureOperations {
-  return import.meta.env.VITE_USE_REAL_FUNCTIONS ? callableOperations : developmentOperations
+  return ['true', '1'].includes(import.meta.env.VITE_USE_REAL_FUNCTIONS) ? callableOperations : developmentOperations
 }

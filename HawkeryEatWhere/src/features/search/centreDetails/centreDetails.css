@@ -95,3 +95,22 @@
   font-size: 0.875rem;
   font-weight: 600;
 }
+
+/* A taller reading surface groups visit details, closures and source information. */
+.search-details-overlay { padding: calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); }
+.centre-details { width: min(100%, 500px); max-height: 100%; gap: 14px; }
+.centre-details-toolbar { position: sticky; top: -16px; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -4px -4px 0; padding: 4px; background: var(--color-cream); }
+.centre-details-toolbar > span { color: var(--color-ink); font-size: 0.875rem; }
+.centre-details-icon { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; border: 1px solid var(--color-clay); border-radius: 50%; background: var(--color-paper); color: var(--color-pandan); cursor: pointer; }
+.centre-details-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.centre-details-icon[aria-pressed="true"] svg { fill: currentColor; }
+.centre-details-icon:disabled { opacity: 0.6; cursor: wait; }
+.centre-details-section { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--color-clay); }
+.centre-details-section .search-subtitle, .centre-details-section p { margin: 0; }
+.centre-details-list { grid-template-columns: 100px minmax(0, 1fr); gap: 8px 12px; font-size: 0.9375rem; }
+.centre-details-list dd { overflow-wrap: anywhere; }
+.centre-details-eligibility { margin: 0; color: var(--color-pandan); font-weight: 600; font-size: 0.875rem; }
+.centre-details-source { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding-top: 10px; border-top: 1px solid var(--color-clay); }
+.centre-details-source p { margin: 0; }
+.centre-details-actions { position: sticky; bottom: -16px; padding: 10px 0; background: var(--color-cream); }
+.centre-details-actions > button { width: 100%; }

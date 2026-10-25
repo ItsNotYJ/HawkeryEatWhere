@@ -17,14 +17,14 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-test('rewards uses its callable while unfinished operations remain stubbed', () => {
-  vi.stubEnv('VITE_USE_REAL_FUNCTIONS', '')
+test.each(['', 'false', '0'])('rewards uses its callable while unfinished operations remain stubbed with flag %j', (flag) => {
+  vi.stubEnv('VITE_USE_REAL_FUNCTIONS', flag)
   expect(getOperations().redeemReward).toBe(callableOperations.redeemReward)
   expect(getOperations().commitSimulatedPurchase).toBe(stubOperations.commitSimulatedPurchase)
 })
 
-test('getOperations returns the callable wrappers when VITE_USE_REAL_FUNCTIONS is set', () => {
-  vi.stubEnv('VITE_USE_REAL_FUNCTIONS', '1')
+test.each(['true', '1'])('getOperations returns the callable wrappers with flag %j', (flag) => {
+  vi.stubEnv('VITE_USE_REAL_FUNCTIONS', flag)
   expect(getOperations()).toBe(callableOperations)
 })
 

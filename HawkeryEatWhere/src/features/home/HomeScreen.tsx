@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import QRPaymentScreen from '../qrpayment/QRPaymentScreen'
 import RewardsScreen from '../rewards/RewardsScreen'
 import SearchScreen from '../search/SearchScreen'
 import TrailsScreen from '../trails/TrailsScreen'
+import MerchantCdcScreen from '../qrpayment/MerchantCdcScreen'
+import { hasMerchantAccess } from '../qrpayment/cdcQrService'
 import './home.css'
 
 // Navbar labels and icons, order here sets their display order.
@@ -31,27 +33,37 @@ const pages = [
 type Page = (typeof pages)[number]['label']
 
 function HomeScreen() {
-  // Tracks selected tab, shared shell keeps navbar mounted during page changes.
+  // Track the selected tab and hide navigation on fullscreen pages.
   const [activePage, setActivePage] = useState<Page>('Home')
+  const [merchantAllowed, setMerchantAllowed] = useState(false)
+  const [merchantMode, setMerchantMode] = useState(false)
+  useEffect(() => {
+    let active = true
+    void hasMerchantAccess().then(allowed => { if (active) setMerchantAllowed(allowed) }).catch(() => {})
+    return () => { active = false }
+  }, [])
+
+  if (merchantAllowed && merchantMode) return <main className="home-screen home-screen-scanner"><MerchantCdcScreen onBack={() => setMerchantMode(false)} /></main>
 
   // Maps each selected tab to its screen component.
   const screen = {
     Home: <h1 className="home-title">Home</h1>,
-    Search: <SearchScreen />,
-    'Scan QR': <QRPaymentScreen />,
+    Search: <SearchScreen onBack={() => setActivePage('Home')} />,
+    'Scan QR': <QRPaymentScreen onBack={() => setActivePage('Home')} />,
     Rewards: <RewardsScreen />,
     Trails: <TrailsScreen />,
   }[activePage]
 
   return (
-    <main className={`home-screen${activePage === 'Rewards' ? ' home-screen--rewards' : ''}`}>
+    <main className={`home-screen${activePage === 'Scan QR' || activePage === 'Search' ? ' home-screen-scanner' : ''}${activePage === 'Rewards' ? ' home-screen--rewards' : ''}`}>
       {/* Changing this key replays the page entrance transition. */}
       <section key={activePage} className="home-page" aria-live="polite">
+        {activePage === 'Home' && merchantAllowed && <button className="home-merchant-toggle" type="button" onClick={() => setMerchantMode(true)}>Switch to merchant mode</button>}
         {screen}
       </section>
       
       {/* Navbar buttons update activePage and expose the selected destination. */}
-      <nav className="home-nav" aria-label="Main navigation">
+      {activePage !== 'Scan QR' && activePage !== 'Search' && <nav className="home-nav" aria-label="Main navigation">
         {pages.map((page) => (
           <button
             key={page.label}
@@ -64,7 +76,7 @@ function HomeScreen() {
             <span>{page.label}</span>
           </button>
         ))}
-      </nav>
+      </nav>}
     </main>
   )
 }

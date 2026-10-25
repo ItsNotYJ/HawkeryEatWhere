@@ -15,7 +15,7 @@ export type DatasetSource = {
 export type Dataset<T> = { records: T[]; source: DatasetSource }
 
 // Optional source fields stay null so callers can show only the details they have.
-// The centre type is the broad category of the NEA dataset, not a detailed venue type.
+// Location type separates NEA centres from individual GoWhere merchants.
 export type CentreRecord = {
   id: string
   name: string
@@ -23,7 +23,9 @@ export type CentreRecord = {
   postalCode: string | null
   latitude: number
   longitude: number
-  centreType: 'hawker centre'
+  centreType: 'hawker centre' | 'supermarket' | 'hawker or heartland merchant'
+  budgetMeal?: boolean
+  source?: DatasetSource
   stallCount: number | null
   status: string | null
   photoUrl: string | null

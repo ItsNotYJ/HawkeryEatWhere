@@ -25,7 +25,7 @@ function isCoordinate(value: unknown, limit: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit
 }
 
-function isCentre(value: unknown): value is CentreRecord {
+export function isCentre(value: unknown): value is CentreRecord {
   if (!isObject(value)) return false
 
   return (
@@ -36,7 +36,7 @@ function isCentre(value: unknown): value is CentreRecord {
     isNullableText(value.postalCode) &&
     isCoordinate(value.latitude, 90) &&
     isCoordinate(value.longitude, 180) &&
-    value.centreType === 'hawker centre' &&
+    ['hawker centre', 'supermarket', 'hawker or heartland merchant'].includes(String(value.centreType)) &&
     isNullableCount(value.stallCount) &&
     isNullableText(value.status) &&
     isNullableText(value.photoUrl)
@@ -68,7 +68,7 @@ function isClosure(value: unknown): value is ClosureRecord {
   )
 }
 
-function isSource(value: unknown): value is DatasetSource {
+export function isSource(value: unknown): value is DatasetSource {
   if (!isObject(value)) return false
 
   return (

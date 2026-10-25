@@ -6,6 +6,7 @@ import {
   type DiscoveryData,
 } from '../../lib/centreData/centreData'
 import type { CentreRecord } from '../../lib/centreData/models'
+import { categoryLocations, loadGoWhere, type LocationCategory } from '../../lib/centreData/goWhere'
 import { getCentreData } from '../../lib/centreData/provider'
 import { todayIso } from '../../lib/dates'
 import { auth } from '../../lib/firebase'
@@ -16,11 +17,12 @@ import {
   type Favourite,
 } from '../favourites/favouriteService'
 import CentreDetailsHost from './centreDetails/CentreDetailsHost'
-import { openCentreDetails } from './centreDetails/openCentreDetails'
+import { closeCentreDetails, useOpenCentreId, openCentreDetails } from './centreDetails/openCentreDetails'
 import CentreList from './CentreList'
 import CentreMap from './CentreMap'
 import ClosedCentreWarning from './ClosedCentreWarning'
-import { openDirections } from './directions'
+import DirectionsOverlay from './DirectionsOverlay'
+import { isRouteLocation } from '../../lib/routing'
 import FavouritesStrip from './FavouritesStrip'
 import LocationBar from './LocationBar'
 import { cachedDeviceLocation, requestDeviceLocation } from './locationSession'
@@ -50,12 +52,17 @@ const ERROR_TEXT: Record<CentreDataErrorKind, string> = {
 // MapTiler postal lookup for S570320, kept locally so the fallback does not need a request.
 const DEFAULT_LOCATION: Coordinates = { latitude: 1.351981448354207, longitude: 103.8369969651103 }
 
-function SearchScreen() {
+function SearchScreen({ onBack }: { onBack?: () => void }) {
   // The provider returns a stable module, so the screen reads it once. A retry bumps the
   // attempt counter, which re-runs the request effect below.
   const [centreData] = useState(getCentreData)
   const user = auth?.currentUser ?? null
 
+  const [category, setCategory] = useState<LocationCategory>('hawkers')
+  const [includeMerchants, setIncludeMerchants] = useState(false)
+  const [merchants, setMerchants] = useState<CentreRecord[]>([])
+  const [merchantStatus, setMerchantStatus] = useState<LoadStatus>('loading')
+  const [merchantAttempt, setMerchantAttempt] = useState(0)
   const [data, setData] = useState<DiscoveryData | null>(null)
   const [loadedAt, setLoadedAt] = useState<Date | null>(null)
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading')
@@ -74,12 +81,19 @@ function SearchScreen() {
   const [suggestionsOpen, setSuggestionsOpen] = useState(false)
   // The radius survives a remount, so widening it and then switching tabs keeps it.
   const [radius, setRadius] = useState(() => currentRadiusMeters())
-  const [selectedDate, setSelectedDate] = useState(() => todayIso())
+  const [selectedDate] = useState(() => todayIso())
   const [availabilityFilter, setAvailabilityFilter] = useState<'any' | 'open' | 'closed'>('any')
 
   const [selectedCentreId, setSelectedCentreId] = useState<string | null>(null)
   const [shownSuggestions, setShownSuggestions] = useState<string[]>([])
   const [suggestionMessage, setSuggestionMessage] = useState<string | null>(null)
+  const openDetailsId = useOpenCentreId()
+  const [routeDestination, setRouteDestination] = useState<CentreRecord | null>(null)
+  const [routeReturnId, setRouteReturnId] = useState<string | null>(null)
+  const closeRoute = useCallback(() => {
+    setRouteDestination(null)
+    if (routeReturnId) openCentreDetails(routeReturnId)
+  }, [routeReturnId])
   const [directionsMessage, setDirectionsMessage] = useState<string | null>(null)
   const [warningCentreId, setWarningCentreId] = useState<string | null>(null)
 
@@ -111,6 +125,30 @@ function SearchScreen() {
 
     return () => controller.abort()
   }, [centreData, attempt])
+
+  const refreshGoWhere = useCallback(() => {
+    setMerchantStatus('loading')
+    setMerchants([])
+    setMerchantAttempt((value) => value + 1)
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let refresh: number | undefined
+    void loadGoWhere(controller.signal).then((records) => {
+      if (!controller.signal.aborted) {
+        setMerchants(records); setMerchantStatus('ready')
+        const expiresAt = records.reduce((earliest, record) => Math.min(earliest, Date.parse(record.source!.fetchedAt) + 86400000), Infinity)
+        refresh = window.setTimeout(refreshGoWhere, Math.max(1000, expiresAt - Date.now()))
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted) setMerchantStatus('error')
+    })
+    return () => { controller.abort(); window.clearTimeout(refresh) }
+  }, [merchantAttempt, refreshGoWhere])
+
+  const allLocations = useMemo(() => [...(data?.centres ?? []), ...merchants], [data, merchants])
+  const categoryRecords = useMemo(() => categoryLocations(allLocations, category, includeMerchants), [allLocations, category, includeMerchants])
 
   // Check permission on entry. Browser permission requests happen only after the prompt action.
   useEffect(() => {
@@ -166,8 +204,8 @@ function SearchScreen() {
   }, [user])
 
   const centresById = useMemo(
-    () => new Map((data?.centres ?? []).map((centre) => [centre.id, centre])),
-    [data],
+    () => new Map(allLocations.map((centre) => [centre.id, centre])),
+    [allLocations],
   )
 
   const favouriteIds = useMemo(
@@ -210,10 +248,8 @@ function SearchScreen() {
   // The centres within the current radius. Search text and filters apply after this, so
   // open alternatives and suggestions use the radius rather than the narrowed list.
   const inRadius = useMemo(() => {
-    if (!data || !searchLocation) return []
-
-    return withinRadius(data.centres, searchLocation, radius)
-  }, [data, searchLocation, radius])
+    return withinRadius(categoryRecords, searchLocation, radius)
+  }, [categoryRecords, searchLocation, radius])
 
   const results = useMemo(() => {
     if (!searchLocation || inRadius.length === 0) return []
@@ -239,10 +275,10 @@ function SearchScreen() {
   // Suggestions use every loaded centre, so they work before a search location is set.
   // Closed centres are left out of recommendations.
   const suggestionPool = useMemo(() => {
-    const centres = data?.centres ?? []
+    const centres = categoryRecords
 
     return centres.filter((centre) => availabilityOf(centre) !== 'closed')
-  }, [data, availabilityOf])
+  }, [categoryRecords, availabilityOf])
 
   const suggestions = useMemo(
     () => suggestCentres(suggestionPool, searchText, searchLocation),
@@ -291,13 +327,15 @@ function SearchScreen() {
   // Suggest one centre that is open on the selected date and not shown yet.
   // When the sequence runs out the message says so and the sequence can restart.
   function handleSuggest() {
-    if (!searchLocation || !data) return
+    if (!searchLocation || (category === 'hawkers' ? !data : merchantStatus !== 'ready')) return
+    setSearchText('')
+    setAvailabilityFilter('any')
     setOpenPanel(null)
     setSuggestionsOpen(false)
     setSelectedCentreId(null)
 
     const choice = nextSuggestion(
-      data.centres,
+      category === 'hawkers' ? data?.centres ?? [] : categoryRecords,
       searchLocation,
       radius,
       availabilityOf,
@@ -306,7 +344,9 @@ function SearchScreen() {
 
     if (!choice) {
       setSuggestionMessage(
-        shownSuggestions.length === 0
+        category !== 'hawkers'
+          ? `No further ${category === 'supermarkets' ? 'supermarket' : 'budget meal location'} is available within the current search radius. Start again to repeat suggestions.`
+          : shownSuggestions.length === 0
           ? 'No open centre is available to suggest within the current search radius.'
           : 'No further open centre is available to suggest. Start the suggestion again.',
       )
@@ -323,18 +363,19 @@ function SearchScreen() {
     setSuggestionMessage(null)
   }
 
-  // Hand off navigation. A centre closed on the selected date is warned about first, and
+  // Open the journey planner. A centre closed on the selected date is warned about first, and
   // the user may still continue. Nothing here blocks directions.
   function launchDirections(centre: CentreRecord) {
-    const outcome = openDirections(centre)
-
-    if (outcome === 'unavailable') {
+    if (!isRouteLocation({ latitude: centre.latitude, longitude: centre.longitude })) {
       setDirectionsMessage(
-        `Directions are unavailable for ${centre.name} because it has no coordinates.`,
+        `Directions are unavailable for ${centre.name} because it has no usable Singapore coordinates.`,
       )
       return
     }
     setDirectionsMessage(null)
+    setRouteReturnId(openDetailsId)
+    closeCentreDetails()
+    setRouteDestination(centre)
   }
 
   function requestDirections(centre: CentreRecord) {
@@ -412,7 +453,10 @@ function SearchScreen() {
   }
 
   function bottomBand() {
-    if (loadStatus === 'error') {
+    if (category !== 'hawkers' && merchantStatus !== 'ready') {
+      return <p role="status">{merchantStatus === 'loading' ? 'Loading GoWhere locations...' : 'GoWhere locations are unavailable.'}</p>
+    }
+    if (category === 'hawkers' && loadStatus === 'error') {
       return (
         <div className="search-status-block">
           <p className="search-error" role="status">
@@ -425,7 +469,7 @@ function SearchScreen() {
       )
     }
 
-    if (loadStatus === 'loading') {
+    if (category === 'hawkers' && loadStatus === 'loading') {
       return (
         <p className="search-status" role="status">
           Loading hawker centres...
@@ -438,7 +482,7 @@ function SearchScreen() {
       return (
         <div className="search-status-block">
           <p className="search-note" role="status">
-            No hawker centres match these criteria.
+            {category === 'hawkers' ? 'No hawker centres match these criteria.' : 'No locations match these criteria.'}
           </p>
           {atMaximumRadius ? (
             <p className="search-note">
@@ -465,6 +509,8 @@ function SearchScreen() {
     )
   }
 
+  if (routeDestination) return <DirectionsOverlay onDeviceLocation={setDeviceLocation} destination={routeDestination} deviceLocation={deviceLocation} onClose={closeRoute} />
+
   return (
     <main className="search-screen">
       <h1 className="sr-only">Search hawker centres</h1>
@@ -485,6 +531,9 @@ function SearchScreen() {
         />
         <div className="search-top-band">
         <div className="search-top-row">
+        {onBack ? <button type="button" className="search-back" aria-label="Back to Home" onClick={onBack}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg>
+        </button> : null}
         <LocationBar
           searchText={searchText}
           onSearchTextChange={(value) => {
@@ -499,6 +548,9 @@ function SearchScreen() {
         <button type="button" className="search-bookmarks" aria-label="Favourite Centres" title="Favourite Centres" aria-expanded={openPanel === 'saved'} onClick={() => showPanel('saved')}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-6-4-6 4z" /></svg>
         </button>
+        <button type="button" className="search-filter-button" aria-label="Advanced Search" title="Filters" aria-expanded={openPanel === 'filters'} aria-controls="search-advanced-panel" onClick={() => showPanel('filters')}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg>
+        </button>
         </div>
         {locationMessage && !hasSearched ? <p className="search-location-notice" role="status">{locationMessage}</p> : null}
         {locationPrompt ? <div className="search-location-prompt" role="dialog" aria-label="Location access">
@@ -509,27 +561,17 @@ function SearchScreen() {
 
       {openPanel === 'filters' ? <div className="search-controls" id="search-advanced-panel">
         <h2 className="search-panel-title">Advanced search</h2>
+        {category === 'hawkers' ? <label className="search-merchant-option"><input type="checkbox" checked={includeMerchants} onChange={(event) => setIncludeMerchants(event.target.checked)} />Include CDC hawkers and heartland merchants</label> : null}
         <label className="search-field" htmlFor="search-radius">
           Distance · {radius / 1000} km
           <input id="search-radius" type="range" min={RADIUS_STEP_METERS / 1000} max={MAX_RADIUS_METERS / 1000} step={RADIUS_STEP_METERS / 1000} value={radius / 1000} onChange={(event) => { const next = Number(event.target.value) * 1000; rememberRadiusMeters(next); setRadius(next) }} />
         </label>
 
-          <label className="search-field" htmlFor="search-date">
-            Date
-            <input
-              id="search-date"
-              className="search-input"
-              type="date"
-              value={selectedDate}
-              onChange={(event) => setSelectedDate(event.target.value || todayIso())}
-            />
-          </label>
-
           <div className="search-field">
-            <span>Availability</span>
+            <span>Availability{category !== 'hawkers' ? ', NEA scheduled closures only' : ''}</span>
             <div className="search-availability-toggles">
-              <button type="button" aria-pressed={availabilityFilter === 'open'} onClick={() => setAvailabilityFilter(availabilityFilter === 'open' ? 'any' : 'open')}>Open</button>
-              <button type="button" aria-pressed={availabilityFilter === 'closed'} onClick={() => setAvailabilityFilter(availabilityFilter === 'closed' ? 'any' : 'closed')}>Closed</button>
+              <button type="button" aria-pressed={availabilityFilter === 'open'} disabled={category !== 'hawkers'} onClick={() => setAvailabilityFilter(availabilityFilter === 'open' ? 'any' : 'open')}>Open</button>
+              <button type="button" aria-pressed={availabilityFilter === 'closed'} disabled={category !== 'hawkers'} onClick={() => setAvailabilityFilter(availabilityFilter === 'closed' ? 'any' : 'closed')}>Closed</button>
             </div>
           </div>
       </div> : null}
@@ -541,17 +583,30 @@ function SearchScreen() {
       ) : null}
         </div>
 
+        <div className="search-map-dock">
+        <div className="search-category-controls">
+          <div className="search-category-toggle" role="group" aria-label="Location category">
+            {([['budget', 'Budget meals'], ['supermarkets', 'Supermarkets'], ['hawkers', 'Hawker centres']] as const).map(([value, label]) => (
+              <button type="button" key={value} aria-pressed={category === value} onClick={() => {
+                setCategory(value); setSearchText(''); setSelectedCentreId(null); setAvailabilityFilter('any')
+                setShownSuggestions([]); setSuggestionMessage(null); setOpenPanel(null); setSuggestionsOpen(false)
+              }}>{label}</button>
+            ))}
+          </div>
+          {(category !== 'hawkers' || includeMerchants) && merchantStatus !== 'ready' ? <p className="search-note" role="status">
+            {merchantStatus === 'loading' ? 'Loading GoWhere listings...' : 'GoWhere listings are unavailable. NEA centres remain available.'}
+            {merchantStatus === 'error' ? <button type="button" className="search-button" onClick={refreshGoWhere}>Retry GoWhere</button> : null}
+          </p> : null}
+        </div>
         <div className="search-bottom-actions">
-          <button type="button" className="search-button" aria-expanded={openPanel === 'results'} onClick={() => showPanel('results')}>
-            {results.length} Centres Nearby
+          <button type="button" className="search-button" aria-label={`${results.length} ${category === 'hawkers' && !includeMerchants ? 'Centres' : 'Locations'} Nearby`} aria-expanded={openPanel === 'results'} onClick={() => showPanel('results')}>
+            {results.length.toLocaleString()} nearby
           </button>
-          <button type="button" className="search-button" aria-expanded={openPanel === 'filters'} aria-controls="search-advanced-panel" onClick={() => showPanel('filters')}>
-            Advanced Search
-          </button>
-          <button type="button" className="search-button" aria-pressed={selectedCentreId !== null && shownSuggestions.includes(selectedCentreId)} onClick={handleSuggest} disabled={!data}>Suggest Centres</button>
+          <button type="button" className="search-button" aria-label={category === 'hawkers' ? 'Suggest Centres' : category === 'supermarkets' ? 'Suggest a supermarket' : 'Suggest a budget meal'} aria-pressed={selectedCentreId !== null && shownSuggestions.includes(selectedCentreId)} onClick={handleSuggest} disabled={category === 'hawkers' ? !data : merchantStatus !== 'ready'}>{category === 'hawkers' ? 'Suggest a centre' : category === 'supermarkets' ? 'Suggest a supermarket' : 'Suggest a budget meal'}</button>
+        </div>
         </div>
         {suggestionMessage ? <p className="search-location-feedback" role="status">{suggestionMessage}{shownSuggestions.length > 0 ? <button type="button" onClick={restartSuggestions}>Start again</button> : null}</p> : null}
-        {openPanel === 'saved' ? <div className="search-saved-panel">{data
+        {openPanel === 'saved' ? <div className="search-saved-panel">{data || merchants.length > 0
           ? <FavouritesStrip favourites={favourites} centresById={centresById} availabilityOf={availabilityOf} status={favouritesStatus} onOpen={showCentreDetails} />
           : <p className="search-status">{loadStatus === 'error' ? 'Centre details are unavailable.' : 'Loading saved centres...'}</p>
         }</div> : null}

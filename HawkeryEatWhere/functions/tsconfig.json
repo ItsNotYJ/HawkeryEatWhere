@@ -5,6 +5,8 @@
     "lib": ["ES2021"],
     "moduleResolution": "node",
     "outDir": "lib",
+    "rootDir": "..",
+    "noEmitOnError": true,
     "sourceMap": true,
     "strict": true,
     "esModuleInterop": true,

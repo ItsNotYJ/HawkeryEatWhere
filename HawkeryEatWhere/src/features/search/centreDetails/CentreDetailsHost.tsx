@@ -74,7 +74,7 @@ function CentreDetailsHost({
           centre={centre}
           closure={closuresByCentreId.get(centre.id)}
           availability={availabilityOf(centre)}
-          source={centresSource}
+          source={centre.source ?? centresSource}
           selectedDate={selectedDate}
           searchLocation={searchLocation}
           isFavourite={favouriteIds.has(centre.id)}

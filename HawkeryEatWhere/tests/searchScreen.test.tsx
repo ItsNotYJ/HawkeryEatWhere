@@ -374,3 +374,22 @@ test.each(['granted', 'denied'])('postal searches keep the fixed radius origin w
   )
   expect(screen.getByTestId('map').getAttribute('data-count')).toBe(state === 'granted' ? '1' : '0')
 })
+
+
+test('the fullscreen back control calls Home without changing discovery state', async () => {
+  const onBack = vi.fn()
+  render(<SearchScreen onBack={onBack} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Back to Home' }))
+  expect(onBack).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('checkbox', { name: 'Include CDC hawkers and heartland merchants' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Advanced Search' }))
+  expect(screen.getByRole('checkbox', { name: 'Include CDC hawkers and heartland merchants' })).toBeTruthy()
+})
+
+
+test('advanced search no longer offers a date input', () => {
+  const view = render(<SearchScreen />)
+  fireEvent.click(screen.getByRole('button', { name: 'Advanced Search' }))
+  expect(view.container.querySelector('input[type="date"]')).toBeNull()
+  expect(screen.getByRole('slider')).toBeTruthy()
+})

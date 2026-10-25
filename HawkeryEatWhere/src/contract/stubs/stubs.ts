@@ -1,3 +1,5 @@
+import { validateAllocation, TRANSACTION_LIMIT_CENTS, POINTS_PER_SGD } from '../../features/qrpayment/money'
+import { merchantSeed } from '../../features/qrpayment/merchantSeed'
 // src/contract/stubs/index.ts
 // In-repo stub implementation of CrossFeatureOperations against an in-memory model.
 // Lets feature specs compile and run standalone, before functions/ exists.
@@ -33,13 +35,20 @@ type Transaction = {
   transactionId: string
   merchantId: string
   amountCents: number
-  allocation: { generalCents: number; supermarketCents: number }
+  allocation: PurchasePayload['allocation']
+  at?: number
+  merchantName?: string
+  stallNumber?: string
+  centreId?: string
+  simulated?: true
+  voucherId?: string
   pointsEarned: number
 }
-type Voucher = { voucherId: string; rewardId: string; costPoints: number }
+type Voucher = { voucherId: string; rewardId: string; costPoints: number; valueCents?: number; used?: boolean; expiry?: number }
 type Progress = { progressId: string; challengeOrTrailId: string; step: string; completed: boolean }
 
 export type UserRecord = {
+  walletLinked?: boolean
   walletGeneralCents: number
   walletSupermarketCents: number
   pointsBalance: number
@@ -64,6 +73,7 @@ function emptyRecord(): UserRecord {
 // The only fields any operation may write. No real-money or external-payment field
 // exists in this model, which is what Property 9 (simulated-only value) asserts. (R15 AC2)
 export const SIMULATED_FIELDS: readonly (keyof UserRecord)[] = [
+  'walletLinked',
   'walletGeneralCents',
   'walletSupermarketCents',
   'pointsBalance',
@@ -146,32 +156,31 @@ export function createStubOperations(deps: StubDeps = {}): CrossFeatureOperation
     async commitSimulatedPurchase(input: CommitInput<PurchasePayload>) {
       return commit<PurchasePayload, PurchaseResult>(
         input,
-        ['wallet', 'transaction', 'receipt', 'points', 'progress'],
+        ['wallet', 'transaction', 'receipt', 'points', 'voucher', 'progress'],
         (_uid, draft) => {
           const p = input.payload
-          const { generalCents, supermarketCents } = p.allocation
-          if (
-            !Number.isInteger(p.amountCents) ||
-            p.amountCents < 0 ||
-            !Number.isInteger(generalCents) ||
-            !Number.isInteger(supermarketCents) ||
-            generalCents < 0 ||
-            supermarketCents < 0 ||
-            generalCents + supermarketCents !== p.amountCents
-          ) {
-            return err<PurchaseResult>('validation')
-          }
+          if (!p?.allocation) return err<PurchaseResult>('validation')
+          const { generalCents, supermarketCents, voucherCents } = p.allocation
+          if (draft.walletLinked === false && generalCents + supermarketCents > 0) return err<PurchaseResult>('conflict')
+          const limit = p.transactionLimitCents ?? TRANSACTION_LIMIT_CENTS
+          if (!Number.isSafeInteger(limit) || limit <= 0 || limit > 9_999_999) return err<PurchaseResult>('validation')
+          const merchant = merchantSeed.find(m => m.id === p.merchantId)
+          const voucher = draft.vouchers.find(v => v.voucherId === p.voucherId)
+          if (!merchant || !validateAllocation(p.amountCents, p.allocation) || p.amountCents > Math.min(limit, TRANSACTION_LIMIT_CENTS) || (!merchant.isSupermarket && supermarketCents > 0) || Boolean(p.voucherId) !== (voucherCents > 0)) return err<PurchaseResult>('validation')
+          if (voucherCents > 0 && (!voucher || voucher.used || voucher.valueCents !== voucherCents || (voucher.expiry !== undefined && voucher.expiry <= Date.now()))) return err<PurchaseResult>('conflict')
           const nextGeneral = draft.walletGeneralCents - generalCents
           const nextSupermarket = draft.walletSupermarketCents - supermarketCents
           if (nextGeneral < 0 || nextSupermarket < 0) return err<PurchaseResult>('conflict') // (R8 AC3)
 
-          const pointsEarned = Math.floor(p.amountCents / 100)
+          const pointsEarned = Math.floor(p.amountCents * POINTS_PER_SGD / 100)
           const transactionId = `txn_${draft.transactions.length + 1}`
           const txn: Transaction = {
             transactionId,
             merchantId: p.merchantId,
             amountCents: p.amountCents,
-            allocation: { generalCents, supermarketCents },
+            allocation: p.allocation,
+            at: Date.now(), merchantName: merchant.name, stallNumber: merchant.stallNumber, centreId: merchant.centreId, simulated: true,
+            ...(p.voucherId ? { voucherId: p.voucherId } : {}),
             pointsEarned,
           }
           draft.walletGeneralCents = nextGeneral
@@ -179,12 +188,14 @@ export function createStubOperations(deps: StubDeps = {}): CrossFeatureOperation
           draft.transactions.push(txn)
           draft.receipts.push(txn)
           draft.pointsBalance += pointsEarned
+          if (voucher) voucher.used = true
           return {
             ok: true,
             result: {
               transactionId,
               pointsEarned,
               walletBalanceCents: nextGeneral + nextSupermarket,
+              ...(p.voucherId ? { voucherId: p.voucherId } : {}),
             },
           }
         },
@@ -247,7 +258,8 @@ export function createStubOperations(deps: StubDeps = {}): CrossFeatureOperation
 
 // Default instance for the provider seam (src/contract/provider.ts, added later).
 // Reads the live Firebase auth. (R9 AC1)
-export const stubOperations: CrossFeatureOperations = createStubOperations()
+export const stubStore = new Map<string, UserRecord>()
+export const stubOperations: CrossFeatureOperations = createStubOperations({ store: stubStore })
 
 // --- Self-check ---
 // ponytail: one runnable check covers the non-trivial commit guards (auth gating,
@@ -284,7 +296,7 @@ export async function selfCheck(): Promise<void> {
   // Purchase over an empty wallet is all-or-nothing: conflict, nothing commits. (R8 AC3/AC4)
   const buy = await ops.commitSimulatedPurchase({
     requestId: 'r4',
-    payload: { merchantId: 'm', amountCents: 500, allocation: { generalCents: 500, supermarketCents: 0 } },
+    payload: { merchantId: 'm1', amountCents: 500, allocation: { generalCents: 500, supermarketCents: 0, voucherCents: 0, otherCents: 0, cashCents: 0 } },
   })
   assert(!buy.ok && buy.error.kind === 'conflict', 'purchase over empty wallet is conflict')
 }

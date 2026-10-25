@@ -27,11 +27,13 @@ function seededStore(generalCents: number, supermarketCents: number): Map<string
 
 // A purchase whose allocation is funded by the seeded wallet, so a clean commit succeeds.
 const validPurchaseArb = fc
-  .record({ generalCents: fc.integer({ min: 0, max: 100000 }), supermarketCents: fc.integer({ min: 0, max: 100000 }) })
+  .record({ generalCents: fc.integer({ min: 1, max: 100000 }), supermarketCents: fc.integer({ min: 0, max: 100000 }) })
+  .filter(({ generalCents, supermarketCents }) => generalCents + supermarketCents <= 100000)
   .map(({ generalCents, supermarketCents }) => ({
     merchantId: 'm1',
+    transactionLimitCents: 9_999_999,
     amountCents: generalCents + supermarketCents,
-    allocation: { generalCents, supermarketCents },
+    allocation: { generalCents, supermarketCents, voucherCents: 0, otherCents: 0, cashCents: 0 },
   }))
 
 test('forcing one affected update to fail leaves post-state equal to pre-state', async () => {
@@ -73,7 +75,7 @@ test('a fully valid commit reflects the change in every affected record', async 
       expect(after.transactions[0].amountCents).toBe(payload.amountCents)
       expect(after.receipts[0]).toEqual(after.transactions[0])
       // points affected: earned points credited and matching the committed result.
-      const expectedPoints = Math.floor(payload.amountCents / 100)
+      const expectedPoints = Math.floor(payload.amountCents * 1.5 / 100)
       expect(after.pointsBalance).toBe(expectedPoints)
       if (r.ok) expect(r.result.pointsEarned).toBe(expectedPoints)
     }),

@@ -13,9 +13,11 @@ import type {
   AdvanceProgressResult,
   CommitInput,
   OperationResult,
-  PurchasePayload,
-  PurchaseResult,
 } from '../../src/contract/featureInterfaces'
+
+export { linkHouseholdWallet, unlinkHouseholdWallet, commitSimulatedPurchase } from './qrpayment'
+export { createCdcQr, cancelCdcQr, inspectCdcQr, redeemCdcQr } from './cdcQr'
+export { getOneMapRoute } from './routing'
 
 // Hawker Points and reward redemption are implemented by the Rewards feature.
 export { awardPoints, deductPoints, redeemReward, initializePoints, recordDiningActivity } from './rewards'
@@ -30,11 +32,6 @@ function notImplemented(name: string): never {
 
 // Each handler takes the shared CommitInput envelope and would return an OperationResult.
 // The return type is declared for the contract shape even though the body never returns.
-export const commitSimulatedPurchase = onCall(
-  (_req: CallableRequest<CommitInput<PurchasePayload>>): OperationResult<PurchaseResult> =>
-    notImplemented('commitSimulatedPurchase'),
-)
-
 export const advanceChallengeTrailProgress = onCall(
   (_req: CallableRequest<CommitInput<AdvanceProgressPayload>>): OperationResult<AdvanceProgressResult> =>
     notImplemented('advanceChallengeTrailProgress'),
