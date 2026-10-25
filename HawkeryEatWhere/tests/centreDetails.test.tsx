@@ -103,7 +103,7 @@ test('Property 10: the render shows available fields and never fabricates missin
       expect(text).toContain(generated.name)
       expect(text).toContain('2026-10-19 to 2026-10-21')
       expect(text).toContain('Cleaning')
-      expect(text).toContain(source.lastUpdatedAt.slice(0, 10))
+      expect(text).toContain(source.fetchedAt.slice(0, 10))
 
       // An absent optional field is omitted, never replaced by a placeholder.
       if (generated.address) expect(text).toContain(generated.address)
@@ -182,4 +182,29 @@ test('a failed favourite write is announced next to the action', () => {
   render(<CentreDetailsScreen {...props({ favouriteError: 'This centre could not be saved.' })} />)
 
   expect(screen.getByRole('status').textContent).toContain('could not be saved')
+})
+
+
+test('details use icon actions, sentence case and the visit reminder', () => {
+  render(<CentreDetailsScreen {...props()} />)
+  const back = screen.getByRole('button', { name: 'Back to results' })
+  const bookmark = screen.getByRole('button', { name: 'Save this centre' })
+  expect(back.textContent?.trim()).toBe('')
+  expect(bookmark.textContent?.trim()).toBe('')
+  expect(back.querySelector('svg')).toBeTruthy()
+  expect(bookmark.querySelector('svg')).toBeTruthy()
+  expect(screen.getByText('Hawker centre', { exact: true })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Plan your visit' })).toBeTruthy()
+  expect(screen.getByText('Please check your local maps for the most up-to-date opening hours before visiting.')).toBeTruthy()
+})
+
+test('missing route coordinates disable directions and retain a copyable address', () => {
+  const onDirections = vi.fn()
+  render(<CentreDetailsScreen {...props({ centre: { ...centre, latitude: Number.NaN }, onDirections })} />)
+  const directions = screen.getByRole('button', { name: 'Directions' }) as HTMLButtonElement
+  expect(directions.disabled).toBe(true)
+  fireEvent.click(directions)
+  expect(onDirections).not.toHaveBeenCalled()
+  expect(screen.getByText(centre.address!)).toBeTruthy()
+  expect(screen.getByText(/no usable Singapore coordinates/)).toBeTruthy()
 })

@@ -33,6 +33,7 @@ const overdrawPurchaseArb = fc
     overGeneral: fc.integer({ min: 0, max: 100000 }),
     overSupermarket: fc.integer({ min: 0, max: 100000 }),
   })
+  .filter(({ general, supermarket, overGeneral, overSupermarket }) => general + supermarket + overGeneral + overSupermarket <= 100000)
   // Force at least one bucket to overdraw: add a positive excess to one side.
   .filter(({ overGeneral, overSupermarket }) => overGeneral + overSupermarket > 0)
   .map(({ general, supermarket, overGeneral, overSupermarket }) => {

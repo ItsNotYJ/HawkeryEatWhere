@@ -97,7 +97,7 @@ test('real purchases deduct exact CDC and credit points once', async () => {
     const wallet = (await owner.collection('wallet').doc('cdc').get()).data()!
     expect(wallet.generalCents).toBe(before.generalCents - cents)
     expect(wallet.supermarketCents).toBe(before.supermarketCents)
-    expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(pointsBefore + Math.floor(cents / 100))
+    expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(pointsBefore + Math.floor(cents * 1.5 / 100))
     if (first.ok) {
       expect((await owner.collection('receipts').doc(first.result.transactionId).get()).data()?.cdcAppliedCents).toBe(cents)
       expect((await owner.collection('transactions').doc(first.result.transactionId).get()).exists).toBe(true)
@@ -211,7 +211,7 @@ test('concurrent merchant redemptions charge once and atomically notify the owne
     const after = (await owner.collection('wallet').doc('cdc').get()).data()!
     expect(after.generalCents).toBe(before.generalCents - 525)
     expect(after.supermarketCents).toBe(before.supermarketCents)
-    expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(points + 5)
+    expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(points + 7)
     const active = (await owner.collection('cdcQrPayments').doc('active').get()).data()!
     expect(active.status).toBe('redeemed')
     expect((await owner.collection('transactions').doc(active.transactionId).get()).data()).toMatchObject({ amountCents: 525, merchantId: 'm2', simulated: true })
@@ -261,4 +261,19 @@ test('CDC tokens are unreadable and unwritable from all clients, owner status al
   await signOut(auth)
   try { await expect(createQr()).rejects.toMatchObject({ code: 'functions/unauthenticated' }) }
   finally { await signInAnonymously(auth) }
+})
+
+
+test('trusted purchases cap a forged limit and use the 1.5 point rate', async () => {
+  const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+  const before = (await owner.collection('transactions').get()).size
+  const forged = await ops.commitSimulatedPurchase({ requestId: crypto.randomUUID(), payload: { merchantId: 'm2', amountCents: 100001, transactionLimitCents: 9999999, allocation: { ...allocation(), otherCents: 100001 } } })
+  expect(forged).toEqual({ ok: false, error: { kind: 'validation' } })
+  expect((await owner.collection('transactions').get()).size).toBe(before)
+  for (const [amountCents, pointsEarned] of [[100, 1], [200, 3], [850, 12], [100000, 1500]]) {
+    const input = { requestId: crypto.randomUUID(), payload: { merchantId: 'm2', amountCents, allocation: { ...allocation(), otherCents: amountCents } } }
+    const first = await ops.commitSimulatedPurchase(input)
+    expect(first).toMatchObject({ ok: true, result: { pointsEarned } })
+    expect(await ops.commitSimulatedPurchase(input)).toEqual(first)
+  }
 })

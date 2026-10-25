@@ -44,7 +44,7 @@ test('Feature: scan-qr-payment, Properties 3, 6, 7: exact bounded category deduc
     expect(result.ok).toBe(true)
     const after = structuredClone(store.get('u1'))
     expect(after?.walletGeneralCents).toBe(10000 - cents)
-    expect(after?.pointsBalance).toBe(Math.floor(cents / 100))
+    expect(after?.pointsBalance).toBe(Math.floor(cents * 1.5 / 100))
     expect(await ops.commitSimulatedPurchase(input)).toEqual(result)
     expect(store.get('u1')).toEqual(after)
     expect((await ops.commitSimulatedPurchase({ ...input, requestId: '' })).ok).toBe(false)
@@ -89,4 +89,30 @@ test('expiry warning includes the thirty day boundary and excludes expired balan
   const wallet = { generalCents: 1, supermarketCents: 1, generalExpiry: 30 * 86400000, supermarketExpiry: -1, householdId: 'demo', simulated: true as const }
   expect(expiringSoon(wallet, 0)).toEqual({ general: true, supermarket: false })
   expect(expiringSoon({ ...wallet, generalExpiry: wallet.generalExpiry + 1 }, 0).general).toBe(false)
+})
+
+test.each([[100, 1], [200, 3], [850, 12], [1000, 15]])('purchase of %i cents earns %i whole points at 1.5 per dollar', async (amountCents, expected) => {
+  const store = new Map([['u1', seed()]])
+  const ops = createStubOperations({ auth: { currentUser: { uid: 'u1' } }, store })
+  const result = await ops.commitSimulatedPurchase({ requestId: 'rate', payload: { merchantId: 'm2', amountCents, allocation: allocation(amountCents) } })
+  expect(result).toMatchObject({ ok: true, result: { pointsEarned: expected } })
+  expect(store.get('u1')?.pointsBalance).toBe(expected)
+})
+
+test('caller cannot raise the internal purchase limit', async () => {
+  const store = new Map([['u1', seed()]])
+  const before = structuredClone(store.get('u1'))
+  const ops = createStubOperations({ auth: { currentUser: { uid: 'u1' } }, store })
+  const amountCents = 100001
+  const result = await ops.commitSimulatedPurchase({ requestId: 'raised-limit', payload: { merchantId: 'm2', amountCents, transactionLimitCents: 9999999, allocation: { ...allocation(), otherCents: amountCents } } })
+  expect(result).toEqual({ ok: false, error: { kind: 'validation' } })
+  expect(store.get('u1')).toEqual(before)
+})
+
+
+test.each([Infinity, NaN, '100000', 0, -1])('invalid caller limit %s remains rejected', async limit => {
+  const store = new Map([['u1', seed()]])
+  const ops = createStubOperations({ auth: { currentUser: { uid: 'u1' } }, store })
+  const result = await ops.commitSimulatedPurchase({ requestId: 'invalid-limit', payload: { merchantId: 'm2', amountCents: 100, transactionLimitCents: limit as number, allocation: allocation(100) } })
+  expect(result).toEqual({ ok: false, error: { kind: 'validation' } })
 })
