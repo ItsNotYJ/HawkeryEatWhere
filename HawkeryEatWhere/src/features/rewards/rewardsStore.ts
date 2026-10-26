@@ -149,7 +149,7 @@ export async function redeemReward(reward: Reward): Promise<RedeemOutcome> {
     pointsEarnedYear: model.pointsEarnedYear,
     vouchers: [voucher, ...model.vouchers],
     history: [
-      { id: requestId, delta: -reward.costPoints, reason: `Redeemed ${reward.title}`, at: issuedAt },
+      { id: requestId, delta: -reward.costPoints, reason: `Redeemed ${reward.title}`, source: { kind: 'voucher', id: voucher.voucherId }, balanceAfter: res.result.pointsBalance, at: issuedAt },
       ...model.history,
     ],
   })

@@ -22,13 +22,14 @@ type Props = {
   loading: boolean
   walletLoaded: boolean
   linking: boolean
+  backLabel?: string
   onBack: () => void
   onUnlink: () => Promise<void>
   onLink: () => void
   onGenerate: () => void
   onReceipt: (id: string) => void
 }
-export default function CdcWalletView({ defaultPaymentMethod = null, preferenceLoading = false, savingPreference = false, preferenceMessage = '', preferenceError = '', onSavePaymentMethod, onRetryPreferences, transactionsLoaded = true, onRetryTransactions, wallet, events, transactions, loading, walletLoaded, linking, onBack, onUnlink, onLink, onGenerate, onReceipt }: Props) {
+export default function CdcWalletView({ defaultPaymentMethod = null, preferenceLoading = false, savingPreference = false, preferenceMessage = '', preferenceError = '', onSavePaymentMethod, onRetryPreferences, transactionsLoaded = true, onRetryTransactions, wallet, events, transactions, loading, walletLoaded, linking, backLabel = 'Back to scanner', onBack, onUnlink, onLink, onGenerate, onReceipt }: Props) {
   const [settings, setSettings] = useState(false)
   const [confirmUnlink, setConfirmUnlink] = useState(false)
   const [unlinking, setUnlinking] = useState(false)
@@ -46,7 +47,7 @@ export default function CdcWalletView({ defaultPaymentMethod = null, preferenceL
   const credited = history.reduce((total, event) => total + (event.kind === 'credit' ? Math.max(0, event[deltaField]) : 0), 0)
   return <div className="qrpayment-screen qr-wallet-screen qr-wallet">
     <header className="qr-wallet-header">
-      <button className="qr-wallet-icon" type="button" aria-label={settings ? 'Back to Wallet' : 'Back to scanner'} onClick={() => settings ? setSettings(false) : onBack()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg></button>
+      <button className="qr-wallet-icon" type="button" aria-label={settings ? 'Back to Wallet' : backLabel} onClick={() => settings ? setSettings(false) : onBack()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg></button>
       <h1>{settings ? 'Wallet settings' : 'Wallet'}</h1>
       {!settings && <button className="qr-wallet-icon" type="button" aria-label="Wallet settings" onClick={() => setSettings(true)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3-.7 3-2.6 1-2.7-.8-2 3.5 2 2.1v2.4l-2 2.1 2 3.5 2.7-.8 2.6 1L9 22h4l.7-3 2.6-1 2.7.8 2-3.5-2-2.1v-2.4l2-2.1-2-3.5-2.7.8-2.6-1L13 3z" /><circle cx="11" cy="12.5" r="3" /></svg></button>}
     </header>

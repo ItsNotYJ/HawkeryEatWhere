@@ -10,7 +10,7 @@ export default function SourceAttributionScreen({ source, isGoWhere, onBack }: {
   const backRef = useRef<HTMLButtonElement>(null)
   useEffect(() => { backRef.current?.focus() }, [])
   return <section className="centre-details modal-panel" aria-labelledby="source-attribution-title">
-    <button ref={backRef} type="button" className="search-button search-button-quiet" onClick={onBack}>Back to location details</button>
+    <header className="centre-details-toolbar"><button ref={backRef} type="button" className="centre-details-icon" aria-label="Back to location details" onClick={onBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg></button><span>Data sources</span></header>
     <h2 id="source-attribution-title" className="search-title">Data sources and attribution</h2>
     <h3 className="search-subtitle">{isGoWhere ? 'GoWhere CDC voucher locations' : 'NEA hawker centres'}</h3>
     <p>Contains information from {isGoWhere ? 'GoWhere CDC voucher locations, GovTech' : 'NEA Hawker Centres via data.gov.sg'}, accessed on {source.fetchedAt.slice(0, 10)}.</p>

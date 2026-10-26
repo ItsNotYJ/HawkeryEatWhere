@@ -6,10 +6,11 @@
 // data for Browse Rewards (UC-32), View Reward Details (UC-26), View Hawker Points
 // (UC-27), Manage Reward Wallet (UC-28) and View Badges and Streaks (UC-29).
 
-export type RewardCategory = 'Food' | 'Drinks' | 'Vouchers'
+export type RewardCategory = 'Supermarket' | 'General'
 
 export type Reward = {
   id: string
+  brand?: 'fairprice' | 'shengsiong' | 'coldstorage'
   title: string
   description: string
   costPoints: number
@@ -37,6 +38,8 @@ export type PointsEntry = {
   id: string
   delta: number // positive earned, negative spent
   reason: string
+  source?: { kind: 'purchase' | 'voucher'; id: string }
+  balanceAfter?: number
   at: number // epoch ms
 }
 
@@ -49,71 +52,39 @@ export type Badge = {
 
 // Reward catalogue (UC-32 and UC-26).
 
+export const SUPERMARKETS = [
+  { id: 'fairprice', name: 'FairPrice' },
+  { id: 'shengsiong', name: 'Sheng Siong' },
+  { id: 'coldstorage', name: 'Cold Storage' },
+] as const
+
 export const CATALOGUE: readonly Reward[] = [
-  {
-    id: 'r_drink_upsize',
-    title: 'Drink Upsize',
-    description: 'Upsize any drink to a large at participating hawker drink stalls.',
-    costPoints: 80,
-    category: 'Drinks',
-    validityDays: 30,
+  ...[2, 5, 10].map((dollars): Reward => ({
+    id: `r_hew_${dollars}`,
+    title: `$${dollars} HawkeryEatWhere Voucher`,
+    description: 'A simulated HawkeryEatWhere voucher for eligible purchases in this student project.',
+    costPoints: dollars * 100,
+    category: 'General',
+    validityDays: 31,
     available: true,
-  },
-  {
-    id: 'r_kopi',
-    title: 'Free Kopi or Teh',
-    description: 'Redeem one local coffee or tea at participating stalls.',
-    costPoints: 150,
-    category: 'Drinks',
-    validityDays: 30,
+    faceValueCents: dollars * 100,
+  })),
+  ...SUPERMARKETS.flatMap((brand) => [5, 10, 20].map((dollars): Reward => ({
+    id: `r_${brand.id}_${dollars}`,
+    brand: brand.id,
+    title: `$${dollars} ${brand.name} Voucher`,
+    description: `A simulated ${brand.name} gift voucher for this student project. Not valid in stores.`,
+    costPoints: dollars * 100,
+    category: 'Supermarket',
+    validityDays: 31,
     available: true,
-  },
-  {
-    id: 'r_dessert',
-    title: 'Free Local Dessert',
-    description: 'A bowl of chendol or ice kacang at selected dessert stalls.',
-    costPoints: 250,
-    category: 'Food',
-    validityDays: 45,
-    available: true,
-  },
-  {
-    id: 'r_chickenrice',
-    title: '$1 off Chicken Rice',
-    description: 'One dollar off a plate of chicken rice at participating stalls.',
-    costPoints: 300,
-    category: 'Food',
-    validityDays: 45,
-    available: true,
-    faceValueCents: 100,
-  },
-  {
-    id: 'r_voucher2',
-    title: '$2 Hawker Voucher',
-    description: 'A $2 voucher usable at any participating hawker stall.',
-    costPoints: 500,
-    category: 'Vouchers',
-    validityDays: 60,
-    available: true,
-    faceValueCents: 200,
-  },
-  {
-    id: 'r_voucher5',
-    title: '$5 Hawker Voucher',
-    description: 'A $5 voucher usable at any participating hawker stall.',
-    costPoints: 1200,
-    category: 'Vouchers',
-    validityDays: 60,
-    available: true,
-    faceValueCents: 500,
-  },
+    faceValueCents: dollars * 100,
+  }))),
 ]
 
-export const CATEGORIES: readonly ('All' | RewardCategory)[] = [
-  'All',
-  'Food',
-  'Drinks',
-  'Vouchers',
+export const CATEGORIES: readonly RewardCategory[] = [
+  'Supermarket',
+  'General',
 ]
 
 // Membership tiers (UC-27).
@@ -121,11 +92,10 @@ export const CATEGORIES: readonly ('All' | RewardCategory)[] = [
 export type Tier = { name: string; min: number }
 
 export const TIERS: readonly Tier[] = [
-  { name: 'Bronze', min: 0 },
+  { name: 'Member', min: 0 },
   { name: 'Silver', min: 500 },
   { name: 'Gold', min: 1500 },
   { name: 'Platinum', min: 3500 },
-  { name: 'Diamond', min: 7500 },
 ]
 
 export type TierProgress = {

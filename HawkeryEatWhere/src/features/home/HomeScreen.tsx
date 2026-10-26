@@ -5,6 +5,7 @@ import SearchScreen from '../search/SearchScreen'
 import TrailsScreen from '../trails/TrailsScreen'
 import MerchantCdcScreen from '../qrpayment/MerchantCdcScreen'
 import { hasMerchantAccess } from '../qrpayment/cdcQrService'
+import HomeDashboard from './HomeDashboard'
 import './home.css'
 
 // Navbar labels and icons, order here sets their display order.
@@ -35,6 +36,10 @@ type Page = (typeof pages)[number]['label']
 function HomeScreen() {
   // Track the selected tab and hide navigation on fullscreen pages.
   const [activePage, setActivePage] = useState<Page>('Home')
+  const [searchEntry, setSearchEntry] = useState({ query: '', saved: false })
+  const [paymentEntry, setPaymentEntry] = useState<'pay' | 'wallet'>('pay')
+  const [centreEntry, setCentreEntry] = useState<string | undefined>()
+  const [rewardsEntry, setRewardsEntry] = useState<{ section: 'Vouchers' | 'Wallet' | 'Points'; rewardId?: string }>({ section: 'Vouchers' })
   const [merchantAllowed, setMerchantAllowed] = useState(false)
   const [merchantMode, setMerchantMode] = useState(false)
   useEffect(() => {
@@ -47,17 +52,17 @@ function HomeScreen() {
 
   // Maps each selected tab to its screen component.
   const screen = {
-    Home: <h1 className="home-title">Home</h1>,
-    Search: <SearchScreen onBack={() => setActivePage('Home')} />,
-    'Scan QR': <QRPaymentScreen onBack={() => setActivePage('Home')} />,
-    Rewards: <RewardsScreen />,
+    Home: <HomeDashboard onSearch={(query, saved = false) => { setCentreEntry(undefined); setSearchEntry({ query, saved }); setActivePage('Search') }} onCentre={(id, saved = true) => { setCentreEntry(id); setSearchEntry({ query: '', saved }); setActivePage('Search') }} onWallet={() => { setPaymentEntry('wallet'); setActivePage('Scan QR') }} onRewards={(section = 'Vouchers', rewardId) => { setRewardsEntry({ section, rewardId }); setActivePage('Rewards') }} />,
+    Search: <SearchScreen initialQuery={searchEntry.query} initialSaved={searchEntry.saved} initialCentreId={centreEntry} onBack={() => setActivePage('Home')} />,
+    'Scan QR': <QRPaymentScreen initialMode={paymentEntry} onBack={() => setActivePage('Home')} />,
+    Rewards: <RewardsScreen initialSection={rewardsEntry.section} initialRewardId={rewardsEntry.rewardId} />,
     Trails: <TrailsScreen />,
   }[activePage]
 
   return (
     <main className={`home-screen${activePage === 'Scan QR' || activePage === 'Search' ? ' home-screen-scanner' : ''}${activePage === 'Rewards' ? ' home-screen--rewards' : ''}`}>
       {/* Changing this key replays the page entrance transition. */}
-      <section key={activePage} className="home-page" aria-live="polite">
+      <section key={activePage} className="home-page">
         {activePage === 'Home' && merchantAllowed && <button className="home-merchant-toggle" type="button" onClick={() => setMerchantMode(true)}>Switch to merchant mode</button>}
         {screen}
       </section>
@@ -70,7 +75,7 @@ function HomeScreen() {
             type="button"
             className={`home-nav-item${activePage === page.label ? ' is-active' : ''}`}
             aria-current={activePage === page.label ? 'page' : undefined}
-            onClick={() => setActivePage(page.label)}
+            onClick={() => { setSearchEntry({ query: '', saved: false }); setCentreEntry(undefined); setPaymentEntry('pay'); setRewardsEntry({ section: 'Vouchers' }); setActivePage(page.label) }}
           >
             <span className="home-nav-icon" aria-hidden="true">{page.icon}</span>
             <span>{page.label}</span>

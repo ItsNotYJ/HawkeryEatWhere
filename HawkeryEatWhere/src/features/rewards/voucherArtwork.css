@@ -1,0 +1,8 @@
+.voucher-artwork { position: relative; display: block; width: 100%; overflow: hidden; border-radius: var(--space-3); background: var(--color-paper); }
+.voucher-artwork > img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; }
+.voucher-artwork-value { position: absolute; right: 8%; bottom: 22%; display: grid; color: var(--color-ink); font-family: var(--font-display); font-size: clamp(32px, 10vw, 48px); font-weight: 600; line-height: 1.05; text-align: right; }
+.voucher-artwork-value small { font-family: var(--font-interface); font-size: 12px; line-height: 1.4; }
+.voucher-artwork-demo { position: absolute; left: var(--space-3); bottom: var(--space-3); padding: var(--space-1) var(--space-2); border-radius: var(--space-1); background: var(--color-paper); color: var(--color-ink); font-size: 12px; }
+.voucher-brand-icon { width: 48px; height: 48px; flex-shrink: 0; object-fit: contain; border-radius: var(--space-2); background: var(--color-paper); }
+.voucher-general-art { display: block; width: 100%; height: 120px; object-fit: contain; background: var(--color-cream); border-radius: var(--space-2); }
+.rewards-sheet .voucher-general-art { max-width: 240px; margin: 0 auto var(--space-4); }

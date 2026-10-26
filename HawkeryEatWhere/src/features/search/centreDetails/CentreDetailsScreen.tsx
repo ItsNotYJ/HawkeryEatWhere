@@ -4,12 +4,13 @@ import { isRouteLocation } from '../../../lib/routing'
 // Optional fields that the dataset does not provide are omitted rather than filled in.
 import { useEffect, useRef, useState } from 'react'
 import type { CentreRecord, ClosureRecord, DatasetSource } from '../../../lib/centreData/models'
-import { AvailabilityIcon } from '../AvailabilityLabel'
-import { AVAILABILITY_LABELS, formatDistance } from '../format'
+import ClosureNotice from '../ClosureNotice'
+import { formatDistance } from '../format'
 import type { Availability } from '../logic/availability'
 import { distanceMeters, type Coordinates } from '../logic/distance'
 import SourceAttributionScreen from './SourceAttributionScreen'
 import './centreDetails.css'
+import cdcIdentifier from './assets/cdc-identifier.png'
 
 export type CentreDetailsProps = {
   centre: CentreRecord
@@ -50,13 +51,20 @@ function CentreDetailsScreen({
   onToggleFavourite,
 }: CentreDetailsProps) {
   const [attributionOpen, setAttributionOpen] = useState(false)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const expiry = Date.parse(centre.source?.fetchedAt ?? '') + 86400000
+    if (!Number.isFinite(expiry) || expiry <= now) return
+    const timer = window.setTimeout(() => setNow(Date.now()), expiry - now)
+    return () => window.clearTimeout(timer)
+  }, [centre.source?.fetchedAt, now])
   const attributionLink = useRef<HTMLButtonElement>(null)
   const attributionVisited = useRef(false)
   useEffect(() => {
     if (attributionOpen) attributionVisited.current = true
     else if (attributionVisited.current) attributionLink.current?.focus()
   }, [attributionOpen])
-  const status = AVAILABILITY_LABELS[availability]
+  const cdcListed = centre.source?.url === 'https://www.gowhere.gov.sg/cdcvouchers' && centre.centreType !== 'hawker centre' && now - Date.parse(centre.source.fetchedAt) < 86400000 && Date.parse(centre.source.fetchedAt) <= now + 60000
   const canRoute = isRouteLocation({ latitude: centre.latitude, longitude: centre.longitude })
   const hasCoordinates = Number.isFinite(centre.latitude) && Number.isFinite(centre.longitude)
   const distance =
@@ -88,10 +96,8 @@ function CentreDetailsScreen({
         {centre.name}
       </h2>
 
-      {centre.centreType === 'hawker centre' ? <p className={`availability availability-${availability}`}>
-        <AvailabilityIcon availability={availability} />
-        {status} on {selectedDate}
-      </p> : <p className="centre-details-eligibility">Accepts CDC vouchers according to GoWhere.</p>}
+      {centre.centreType === 'hawker centre' ? <ClosureNotice closure={closure} availability={availability} selectedDate={selectedDate} /> : <p className="centre-details-eligibility">{cdcListed ? 'Accepts CDC vouchers according to GoWhere.' : 'Current CDC acceptance information is unavailable.'}</p>}
+      {cdcListed ? <img className="centre-details-cdc-badge" src={cdcIdentifier} alt="CDC vouchers accepted, listed by GoWhere" /> : null}
       {centre.budgetMeal ? <p className="centre-details-eligibility">Budget meals listed by GoWhere.</p> : null}
 
       <section className="centre-details-section" aria-labelledby="centre-visit-heading">
@@ -122,7 +128,7 @@ function CentreDetailsScreen({
       <p className="search-note">Please check your local maps for the most up-to-date opening hours before visiting.</p>
       </section>
 
-      {centre.centreType === 'hawker centre' ? <section className="centre-details-section" aria-label="Scheduled closures">
+      {centre.centreType === 'hawker centre' && closure?.periods.some(period => period.startDate || period.endDate) ? <section className="centre-details-section" aria-label="Scheduled closures">
       <h3 className="search-subtitle">Scheduled closures</h3>
       {closure && closure.periods.length > 0 ? (
         <ul className="centre-details-periods">

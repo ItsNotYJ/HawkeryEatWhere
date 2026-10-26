@@ -114,3 +114,5 @@
 .centre-details-source p { margin: 0; }
 .centre-details-actions { position: sticky; bottom: -16px; padding: 10px 0; background: var(--color-cream); }
 .centre-details-actions > button { width: 100%; }
+
+.centre-details-cdc-badge { display: block; width: 104px; height: auto; margin: var(--space-2) 0 var(--space-4); }

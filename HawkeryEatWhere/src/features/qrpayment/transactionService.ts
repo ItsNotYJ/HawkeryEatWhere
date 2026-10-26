@@ -18,6 +18,11 @@ export async function readReceipt(uid: string, transactionId: string): Promise<D
     const record = stubStore.get(uid)?.receipts.find(t => t.transactionId === transactionId) as PaymentTransaction | undefined
     return record ? { ...record, cdcAppliedCents: record.allocation.generalCents + record.allocation.supermarketCents, voucherAppliedCents: record.allocation.voucherCents } : null
   }
+  return readPersistedReceipt(uid, transactionId)
+}
+/** Reads the authenticated owner's persisted receipt by identifier regardless of payment simulation mode. Missing records return null and access or retrieval errors propagate. */
+export async function readPersistedReceipt(uid: string, transactionId: string): Promise<DigitalReceipt | null> {
+  requireOwner(uid)
   if (!db) throw new Error('Firebase is unavailable.')
   const snapshot = await getDoc(doc(db, 'users', uid, 'receipts', transactionId))
   return snapshot.exists() ? { ...snapshot.data(), transactionId: snapshot.id, at: timestampMs(snapshot.data().at) } as DigitalReceipt : null

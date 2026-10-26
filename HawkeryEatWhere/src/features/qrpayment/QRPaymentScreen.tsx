@@ -13,9 +13,9 @@ import { readDefaultPaymentMethod, saveDefaultPaymentMethod } from './paymentPre
 import type { PaymentMethod } from './paymentMethods'
 import './qrpayment.css'
 
-function QRPaymentScreen({ onBack }: { onBack?: () => void }) {
+function QRPaymentScreen({ onBack, initialMode = 'pay' }: { onBack?: () => void; initialMode?: 'pay' | 'wallet' }) {
   const uid = auth?.currentUser?.uid ?? ''
-  const [mode, setMode] = useState<'pay' | 'generate' | 'wallet' | 'receipt' | 'link'>('pay')
+  const [mode, setMode] = useState<'pay' | 'generate' | 'wallet' | 'receipt' | 'link'>(initialMode)
   const [wallet, setWallet] = useState<CdcWallet | null>(null)
   const [events, setEvents] = useState<WalletEvent[]>([])
   const [transactions, setTransactions] = useState<PaymentTransaction[]>([])
@@ -104,21 +104,21 @@ function QRPaymentScreen({ onBack }: { onBack?: () => void }) {
     catch { /* Storage may be disabled by browser privacy settings. */ }
   }
   const handleLinked = useCallback((linkedWallet: CdcWallet) => { setWallet(linkedWallet); setMode('link') }, [])
-  const finishLink = useCallback(() => { setLinkPromptDismissed(true); setMode('pay'); void refresh() }, [refresh])
+  const finishLink = useCallback(() => { setLinkPromptDismissed(true); setMode(initialMode); void refresh() }, [refresh, initialMode])
   function dismissLink() {
     try { localStorage.setItem(`hew-cdc-link-dismissed-${uid}`, 'true') }
     catch { /* Storage may be disabled by browser privacy settings. */ }
     setLinkPromptDismissed(true)
-    setMode('pay')
+    setMode(initialMode)
   }
   if (mode === 'link' || (mode === 'pay' && walletLoaded && !wallet && !linkPromptDismissed)) {
-    return <LinkCdcWallet onLinked={handleLinked} onDone={finishLink} onCancel={dismissLink} />
+    return <LinkCdcWallet returnToWallet={initialMode === 'wallet'} onLinked={handleLinked} onDone={finishLink} onCancel={dismissLink} />
   }
   if (mode === 'receipt') {
     if (receipt) return <PaymentReceipt receipt={receipt} onHome={closeReceipt} returnLabel={receiptFromWallet ? 'Return to Wallet' : 'Return to Home'} />
     return <div className="qrpayment-screen qr-completion-screen"><button type="button" aria-label={receiptFromWallet ? 'Return to Wallet' : 'Return to Home'} onClick={closeReceipt}>×</button><h1>Payment complete</h1><p role="status">{receiptLoading ? 'Retrieving your receipt.' : 'Receipt unavailable.'}</p><ErrorPopup message={error} onDismiss={() => setError('')} />{!receiptLoading && <button type="button" onClick={() => { setError(''); void openReceipt(receiptId) }}>Retry receipt</button>}</div>
   }
-  if (mode === 'wallet') return <><ErrorPopup message={error} onDismiss={() => setError('')} /><CdcWalletView defaultPaymentMethod={defaultPaymentMethod} preferenceLoading={preferenceLoading} savingPreference={savingPreference} preferenceError={preferenceError} preferenceMessage={preferenceMessage} onSavePaymentMethod={savePreference} onRetryPreferences={() => { setPreferenceLoading(true); setPreferenceRetry(value => value + 1) }} transactionsLoaded={transactionsLoaded} onRetryTransactions={() => void refresh()} wallet={wallet} events={events} transactions={transactions} loading={loading} walletLoaded={walletLoaded} linking={false} onBack={() => setMode('pay')} onUnlink={unlink} onLink={() => setMode('link')} onGenerate={() => { if (wallet) setMode('generate') }} onReceipt={id => { setReceiptFromWallet(true); setMode('receipt'); void openReceipt(id) }} /></>
+  if (mode === 'wallet') return <><ErrorPopup message={error} onDismiss={() => setError('')} /><CdcWalletView backLabel={initialMode === 'wallet' ? 'Back to Home' : 'Back to scanner'} defaultPaymentMethod={defaultPaymentMethod} preferenceLoading={preferenceLoading} savingPreference={savingPreference} preferenceError={preferenceError} preferenceMessage={preferenceMessage} onSavePaymentMethod={savePreference} onRetryPreferences={() => { setPreferenceLoading(true); setPreferenceRetry(value => value + 1) }} transactionsLoaded={transactionsLoaded} onRetryTransactions={() => void refresh()} wallet={wallet} events={events} transactions={transactions} loading={loading} walletLoaded={walletLoaded} linking={false} onBack={() => initialMode === 'wallet' ? onBack?.() : setMode('pay')} onUnlink={unlink} onLink={() => setMode('link')} onGenerate={() => { if (wallet) setMode('generate') }} onReceipt={id => { setReceiptFromWallet(true); setMode('receipt'); void openReceipt(id) }} /></>
   if (mode === 'generate') return <GenerateCdcQr wallet={wallet} onPaid={refresh} onBack={() => setMode('wallet')} />
   return <div className="qrpayment-screen qrpayment-fullscreen">
     <ErrorPopup message={error} onDismiss={() => setError('')} />

@@ -57,7 +57,7 @@ export async function commitPurchase(uid: string | undefined, input: CommitInput
       transaction.set(transactionRef, record)
       transaction.set(owner.collection('receipts').doc(transactionRef.id), { ...record, cdcAppliedCents: generalCents + supermarketCents, voucherAppliedCents: voucherCents })
       transaction.set(pointsRef, { pointsBalance: pointsBalance + pointsEarned, simulated: true }, { merge: true })
-      transaction.set(owner.collection('pointEvents').doc(transactionRef.id), { points: pointsEarned, reason: transactionRef.id, at: now, simulated: true })
+      transaction.set(owner.collection('pointEvents').doc(transactionRef.id), { points: pointsEarned, reason: `Purchase at ${merchant.name}`, source: { kind: 'purchase', id: transactionRef.id }, balanceAfter: pointsBalance + pointsEarned, at: now, simulated: true })
       if (voucherRef) transaction.update(voucherRef, { used: true, usedAt: now, transactionId: transactionRef.id })
       progress.apply()
       const result: PurchaseResult = { transactionId: transactionRef.id, pointsEarned, walletBalanceCents: general + supermarket - generalCents - supermarketCents, ...(p.voucherId ? { voucherId: p.voucherId } : {}), ...(progress.progressId ? { progressId: progress.progressId } : {}) }

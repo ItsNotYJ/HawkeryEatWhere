@@ -28,19 +28,19 @@ function FavouritesStrip({
   return (
     <section className="favourites" aria-labelledby="favourites-title">
       <h2 id="favourites-title" className="search-subtitle">
-        Favourite Centres
+        Favourite Locations
       </h2>
 
       {status === 'loading' ? (
         <p className="search-status" role="status">
-          Loading saved centres...
+          Loading saved locations...
         </p>
       ) : status === 'error' ? (
         <p className="search-error" role="status">
-          Saved centres could not be loaded.
+          Saved locations could not be loaded.
         </p>
       ) : resolved.length === 0 ? (
-        <p className="search-note">No centres saved yet.</p>
+        <p className="search-note">No locations saved yet.</p>
       ) : (
         <ul className="favourites-list">
           {resolved.map((centre) => (

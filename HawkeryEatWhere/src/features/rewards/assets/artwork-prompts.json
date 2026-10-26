@@ -1,0 +1,24 @@
+{
+  "generator": "Built in Imagegen",
+  "referenceAssets": [
+    "Fairprice_Voucher-10.png",
+    "ntuc-icon.png",
+    "shengsiong.png",
+    "coldstorage.jpg"
+  ],
+  "usage": "Voucher templates. The UI supplies the denomination and simulated label. Compact wallet rows use the supplied supermarket logos.",
+  "prompts": [
+    {
+      "brand": "fairprice",
+      "prompt": "Use case: ads-marketing. Asset type: wide gift voucher artwork for a student Singapore hawker rewards app. Create a polished flat landscape voucher background, 3:2 aspect ratio. Inspired by the reference's flowing ribbon across subtle cream wavy paper, but an original design. Left upper quarter has the supermarket brand identity, lower left small clear text 'Simulated gift voucher'. Keep right half mostly clean cream negative space for a large denomination added by the app. No dollar amounts, no numbers, no barcode, no QR code, no serial number, no official approval mark. Flat full bleed artwork, no surrounding scene, no perspective or drop shadow. Elegant flowing ribbons and quiet fine lines. All lettering clear and accurate. Brand: FairPrice. Red and navy brand identity using the supplied FairPrice icon. Navy and red ribbon accents on warm ivory. Text exactly 'FairPrice' and 'Simulated gift voucher'."
+    },
+    {
+      "brand": "shengsiong",
+      "prompt": "Use case: ads-marketing. Asset type: wide gift voucher artwork for a student Singapore hawker rewards app. Create a polished flat landscape voucher background, 3:2 aspect ratio. Inspired by the reference's flowing ribbon across subtle cream wavy paper, but an original design. Left upper quarter has the supermarket brand identity, lower left small clear text 'Simulated gift voucher'. Keep right half mostly clean cream negative space for a large denomination added by the app. No dollar amounts, no numbers, no barcode, no QR code, no serial number, no official approval mark. Flat full bleed artwork, no surrounding scene, no perspective or drop shadow. Elegant flowing ribbons and quiet fine lines. All lettering clear and accurate. Brand: Sheng Siong. Use supplied blue and lime logo, blue and green flowing ribbon accents on warm ivory. Text exactly 'Sheng Siong' and 'Simulated gift voucher'."
+    },
+    {
+      "brand": "coldstorage",
+      "prompt": "Use case: ads-marketing. Asset type: wide gift voucher artwork for a student Singapore hawker rewards app. Create a polished flat landscape voucher background, 3:2 aspect ratio. Inspired by the reference's flowing ribbon across subtle cream wavy paper, but an original design. Left upper quarter has the supermarket brand identity, lower left small clear text 'Simulated gift voucher'. Keep right half mostly clean cream negative space for a large denomination added by the app. No dollar amounts, no numbers, no barcode, no QR code, no serial number, no official approval mark. Flat full bleed artwork, no surrounding scene, no perspective or drop shadow. Elegant flowing ribbons and quiet fine lines. All lettering clear and accurate. Brand: Cold Storage. Use supplied blue green and red apple brand identity. Deep blue and fresh green flowing ribbon accents on warm ivory. Text exactly 'Cold Storage' and 'Simulated gift voucher'."
+    }
+  ]
+}
