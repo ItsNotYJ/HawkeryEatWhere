@@ -61,6 +61,24 @@ async function consent() {
   expect(container.querySelector('h1')?.textContent).toBe('Link CDC Wallet to HawkeryEatWhere Singapore')
 }
 
+test('linking from direct Wallet entry returns to Wallet without starting a camera', async () => {
+  await act(async () => root.render(createElement(QRPaymentScreen, { initialMode: 'wallet' })))
+  await click('General CDC')
+  await click('Link CDC Wallet')
+  await consent()
+  await click('Cancel')
+  expect(container.querySelector('.qr-wallet-screen')).toBeTruthy()
+  await click('General CDC')
+  await click('Link CDC Wallet')
+  await consent()
+  await click('Confirm and link')
+  await advance(2200)
+  expect(container.textContent).toContain('Returning to your wallet')
+  await click('Return to Wallet')
+  expect(container.querySelector('.qr-wallet-screen')).toBeTruthy()
+  expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled()
+})
+
 test('unlinked users consent before linking, see success, then return to the scanner with their wallet', async () => {
   await render()
   expect(container.textContent).toContain('Pay more easily with CDC')

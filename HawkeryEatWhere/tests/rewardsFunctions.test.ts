@@ -49,23 +49,25 @@ async function readAsServer(uid: string) {
 
 test('redeeming deducts points and issues one voucher atomically, and a replay changes nothing', async () => {
   await seedPoints('u1', 500)
-  const input = { requestId: 'redeem-1', payload: { rewardId: 'r_chickenrice', costPoints: 300 } }
+  const input = { requestId: 'redeem-1', payload: { rewardId: 'r_hew_2', costPoints: 200 } }
 
   const first = await fns.redeemRewardForUser('u1', input)
   expect(first.ok).toBe(true)
   if (!first.ok) return
-  expect(first.result.pointsBalance).toBe(200)
-  expect(await readAsServer('u1')).toEqual({ balance: 200, vouchers: 1, events: 1 })
+  expect(first.result.pointsBalance).toBe(300)
+  expect(await readAsServer('u1')).toEqual({ balance: 300, vouchers: 1, events: 1 })
 
   await rules.withSecurityRulesDisabled(async (ctx) => {
     const voucher = (await getDoc(doc(ctx.firestore(), 'users', 'u1', 'vouchers', first.result.voucherId))).data()!
-    expect(voucher).toMatchObject({ rewardId: 'r_chickenrice', valueCents: 100, used: false, simulated: true })
-    expect(voucher.expiry.toMillis()).toBeGreaterThan(voucher.issuedAt.toMillis())
+    expect(voucher).toMatchObject({ rewardId: 'r_hew_2', valueCents: 200, used: false, simulated: true })
+    expect(voucher.expiry.toMillis() - voucher.issuedAt.toMillis()).toBe(31 * 86400000)
   })
 
   const replay = await fns.redeemRewardForUser('u1', input)
   expect(replay).toEqual(first)
-  expect(await readAsServer('u1')).toEqual({ balance: 200, vouchers: 1, events: 1 })
+  const historicalReplay = await fns.redeemRewardForUser('u1', { ...input, payload: { rewardId: 'retired-catalogue-id', costPoints: 9999 } })
+  expect(historicalReplay).toEqual(first)
+  expect(await readAsServer('u1')).toEqual({ balance: 300, vouchers: 1, events: 1 })
 })
 
 test('initializing points saves zero and preserves an existing balance', async () => {
@@ -77,13 +79,29 @@ test('initializing points saves zero and preserves an existing balance', async (
   expect(await readAsServer('new-user')).toEqual({ balance: 42, vouchers: 0, events: 0 })
 })
 
+test('supermarket rewards use trusted denomination values and reject forged point costs', async () => {
+  await seedPoints('supermarket-owner', 10000)
+  const forged = await fns.redeemRewardForUser('supermarket-owner', { requestId: 'forged-store', payload: { rewardId: 'r_fairprice_10', costPoints: 1 } })
+  expect(forged).toEqual({ ok: false, error: { kind: 'validation' } })
+  for (const [brand, dollars] of [['fairprice', 5], ['shengsiong', 10], ['coldstorage', 20]] as const) {
+    const result = await fns.redeemRewardForUser('supermarket-owner', { requestId: `store-${brand}`, payload: { rewardId: `r_${brand}_${dollars}`, costPoints: dollars * 100 } })
+    expect(result.ok).toBe(true)
+    if (!result.ok) continue
+    await rules.withSecurityRulesDisabled(async ctx => {
+      const voucher = (await getDoc(doc(ctx.firestore(), 'users', 'supermarket-owner', 'vouchers', result.result.voucherId))).data()!
+      expect(voucher).toMatchObject({ rewardId: `r_${brand}_${dollars}`, valueCents: dollars * 100, simulated: true, used: false })
+    })
+  }
+  expect(await readAsServer('supermarket-owner')).toEqual({ balance: 6500, vouchers: 3, events: 3 })
+})
+
 test('a redemption the user cannot afford, or with a wrong price, changes nothing', async () => {
   await seedPoints('u2', 100)
 
-  const poor = await fns.redeemRewardForUser('u2', { requestId: 'redeem-2', payload: { rewardId: 'r_kopi', costPoints: 150 } })
+  const poor = await fns.redeemRewardForUser('u2', { requestId: 'redeem-2', payload: { rewardId: 'r_hew_2', costPoints: 200 } })
   expect(poor).toEqual({ ok: false, error: { kind: 'conflict' } })
 
-  const cheap = await fns.redeemRewardForUser('u2', { requestId: 'redeem-3', payload: { rewardId: 'r_kopi', costPoints: 1 } })
+  const cheap = await fns.redeemRewardForUser('u2', { requestId: 'redeem-3', payload: { rewardId: 'r_hew_2', costPoints: 1 } })
   expect(cheap).toEqual({ ok: false, error: { kind: 'validation' } })
 
   const unknownReward = await fns.redeemRewardForUser('u2', { requestId: 'redeem-4', payload: { rewardId: 'unknown_reward', costPoints: 2000 } })
@@ -93,7 +111,7 @@ test('a redemption the user cannot afford, or with a wrong price, changes nothin
 })
 
 test('callers without a session or request id are refused', async () => {
-  const payload = { rewardId: 'r_kopi', costPoints: 150 }
+  const payload = { rewardId: 'r_hew_2', costPoints: 200 }
   expect(await fns.redeemRewardForUser(undefined, { requestId: 'x', payload })).toEqual({ ok: false, error: { kind: 'unauthenticated' } })
   expect(await fns.redeemRewardForUser('u3', { requestId: ' ', payload })).toEqual({ ok: false, error: { kind: 'missing_request_id' } })
   expect(await fns.redeemRewardForUser('u3', { requestId: 'bad/id', payload })).toEqual({ ok: false, error: { kind: 'validation' } })
@@ -116,7 +134,7 @@ test('deductPoints never takes the balance below zero, and clients cannot award 
 
 test('owners can read their points records, but nobody else can read them and no client can write them', async () => {
   await seedPoints('owner', 500)
-  await fns.redeemRewardForUser('owner', { requestId: 'redeem-5', payload: { rewardId: 'r_kopi', costPoints: 150 } })
+  await fns.redeemRewardForUser('owner', { requestId: 'redeem-5', payload: { rewardId: 'r_hew_2', costPoints: 200 } })
 
   const mine = rules.authenticatedContext('owner').firestore()
   await assertSucceeds(getDoc(doc(mine, 'users', 'owner', 'loyalty', 'points')))
@@ -128,4 +146,23 @@ test('owners can read their points records, but nobody else can read them and no
   const other = rules.authenticatedContext('intruder').firestore()
   await assertFails(getDoc(doc(other, 'users', 'owner', 'loyalty', 'points')))
   await assertFails(getDocs(collection(other, 'users', 'owner', 'vouchers')))
+})
+
+test('every advertised reward ID redeems at its shown cost with 31 day validity', async () => {
+  const { CATALOGUE } = await import('../src/features/rewards/rewardsData')
+  await seedPoints('catalogue-owner', 20000)
+  let balance = 20000
+  for (const reward of CATALOGUE) {
+    const result = await fns.redeemRewardForUser('catalogue-owner', { requestId: `catalogue-${reward.id}`, payload: { rewardId: reward.id, costPoints: reward.costPoints } })
+    expect(result.ok, reward.id).toBe(true)
+    if (!result.ok) continue
+    balance -= reward.costPoints
+    expect(result.result.pointsBalance).toBe(balance)
+    await rules.withSecurityRulesDisabled(async ctx => {
+      const voucher = (await getDoc(doc(ctx.firestore(), 'users', 'catalogue-owner', 'vouchers', result.result.voucherId))).data()!
+      expect(voucher).toMatchObject({ rewardId: reward.id, costPoints: reward.costPoints, valueCents: reward.faceValueCents })
+      expect(voucher.expiry.toMillis() - voucher.issuedAt.toMillis()).toBe(31 * 86400000)
+    })
+  }
+  expect(await readAsServer('catalogue-owner')).toEqual({ balance, vouchers: CATALOGUE.length, events: CATALOGUE.length })
 })

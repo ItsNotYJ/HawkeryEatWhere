@@ -15,6 +15,7 @@ const preferenceMocks = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn() }))
 vi.mock('../src/features/qrpayment/paymentPreferencesService', () => ({ readDefaultPaymentMethod: preferenceMocks.read, saveDefaultPaymentMethod: preferenceMocks.save }))
 vi.mock('../src/features/qrpayment/cdcQrService', () => ({ createCdcQr: createQr, cancelCdcQr: cancelQr, watchCdcQr: watchQr, inspectCdcQr: inspectQr, redeemCdcQr: redeemQr, hasMerchantAccess: merchantAccess }))
 vi.mock('../src/lib/firebase', () => ({ auth: { currentUser: { uid: 'ui-user' } }, firebaseApp: null }))
+vi.mock('../src/features/home/HomeDashboard', () => ({ default: () => createElement('h1', null, 'Home') }))
 vi.mock('../src/contract/provider', () => ({ getOperations: () => ({ commitSimulatedPurchase: commit }) }))
 vi.mock('lottie-web/build/player/lottie_light', () => ({ default: { loadAnimation: vi.fn(() => ({ addEventListener: vi.fn(), destroy: vi.fn(), goToAndStop: vi.fn(), goToAndPlay: vi.fn() })) } }))
 vi.mock('qrcode', () => ({ default: { toDataURL: generate } }))
@@ -836,6 +837,16 @@ test('Wallet opens General by default with all merchant purchases even without a
   expect(container.querySelectorAll('.qr-wallet-history-list li')).toHaveLength(7)
   await act(async () => container.querySelector<HTMLButtonElement>('.qr-wallet-history-list button')!.click())
   expect(onReceipt).toHaveBeenCalledExactlyOnceWith('merchant-0')
+})
+
+test('direct Wallet entry avoids the camera and returns to Home', async () => {
+  const onBack = vi.fn()
+  await act(async () => root.render(createElement(QRPaymentScreen, { initialMode: 'wallet', onBack })))
+  expect(container.querySelector('#qr-wallet-tab-overview')?.getAttribute('aria-selected')).toBe('true')
+  expect(container.querySelector('video')).toBeNull()
+  expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled()
+  await click('Back to Home')
+  expect(onBack).toHaveBeenCalledOnce()
 })
 
 test('saving a wallet method preselects it in upcoming checkout', async () => {

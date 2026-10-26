@@ -72,3 +72,24 @@ test('signing out clears rewards and does not read Firestore', async () => {
   expect(store.getModel()).toMatchObject({ ...empty, mode: 'guest' })
   expect(mocks.read).not.toHaveBeenCalled()
 })
+
+test('a rejected server catalogue entry preserves points, vouchers and history', async () => {
+  const store = await import('../src/features/rewards/rewardsStore')
+  const { CATALOGUE } = await import('../src/features/rewards/rewardsData')
+  mocks.read.mockResolvedValue({ ...empty, pointsBalance: 3096 })
+  mocks.redeem.mockResolvedValue({ ok: false, error: { kind: 'validation' } })
+  await store.initRewards()
+  const before = store.getModel()
+  expect(await store.redeemReward(CATALOGUE.find(reward => reward.id === 'r_fairprice_5')!)).toEqual({ ok: false, reason: 'validation' })
+  expect(store.getModel()).toBe(before)
+})
+
+test('a successful redemption changes spendable points without lowering annual membership points', async () => {
+  const store = await import('../src/features/rewards/rewardsStore')
+  const { CATALOGUE } = await import('../src/features/rewards/rewardsData')
+  mocks.read.mockResolvedValue({ ...empty, pointsBalance: 500, pointsEarnedYear: 1600 })
+  mocks.redeem.mockResolvedValue({ ok: true, result: { voucherId: 'new-owned', pointsBalance: 300 } })
+  await store.initRewards()
+  expect((await store.redeemReward(CATALOGUE.find(reward => reward.id === 'r_hew_2')!)).ok).toBe(true)
+  expect(store.getModel()).toMatchObject({ pointsBalance: 300, pointsEarnedYear: 1600 })
+})

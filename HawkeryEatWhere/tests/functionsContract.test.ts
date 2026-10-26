@@ -101,6 +101,7 @@ test('real purchases deduct exact CDC and credit points once', async () => {
     if (first.ok) {
       expect((await owner.collection('receipts').doc(first.result.transactionId).get()).data()?.cdcAppliedCents).toBe(cents)
       expect((await owner.collection('transactions').doc(first.result.transactionId).get()).exists).toBe(true)
+      expect((await owner.collection('pointEvents').doc(first.result.transactionId).get()).data()).toMatchObject({ reason: 'Purchase at Uncle Lim Chicken Rice', source: { kind: 'purchase', id: first.result.transactionId }, balanceAfter: pointsBefore + Math.floor(cents * 1.5 / 100) })
     }
   }), { numRuns: 100 })
   const spentWallet = (await owner.collection('wallet').doc('cdc').get()).data()!

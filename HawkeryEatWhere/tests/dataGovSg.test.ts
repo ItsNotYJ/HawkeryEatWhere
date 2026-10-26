@@ -256,3 +256,16 @@ test('Property 12: availability presentable only when both dates defined and dat
     RUNS,
   )
 })
+
+test('NEA centres with no combined address use published block, street, building and postal fields', async () => {
+  const properties = { OBJECTID: 119457, NAME: 'Buangkok Hawker Centre', ADDRESS_MYENV: null, ADDRESSBLOCKHOUSENUMBER: '70', ADDRESSSTREETNAME: 'Compassvale Bow', ADDRESSBUILDINGNAME: 'SENGKANG GRAND MALL', ADDRESSPOSTALCODE: '544692' }
+  const { fetcher } = replies(
+    { code: 0, data: { url: 'https://storage.data.gov.sg/centres.geojson' } },
+    { type: 'FeatureCollection', features: [properties, { ...properties, OBJECTID: 119458, ADDRESS_MYENV: 'Preferred publisher address' }, { OBJECTID: 119459, NAME: 'No address published' }].map(properties => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [103.8, 1.3] }, properties })) },
+    { code: 0, data: { datasetId: 'd_4a086da0a5553be1d89383cd90d07ecd', lastUpdatedAt: '2026-10-26T00:00:00Z' } },
+  )
+  const { records } = await fetchCentres(fetcher)
+  expect(records[0]).toMatchObject({ address: '70 Compassvale Bow, SENGKANG GRAND MALL, Singapore 544692', postalCode: '544692' })
+  expect(records[1].address).toBe('Preferred publisher address')
+  expect(records[2].address).toBeNull()
+})
