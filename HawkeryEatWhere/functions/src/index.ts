@@ -17,6 +17,7 @@ import type {
 
 export { linkHouseholdWallet, unlinkHouseholdWallet, commitSimulatedPurchase } from './qrpayment'
 export { createCdcQr, cancelCdcQr, inspectCdcQr, redeemCdcQr } from './cdcQr'
+export { createVoucherQr, cancelVoucherQr, inspectVoucherQr, redeemVoucherQr } from './voucherQr'
 export { getOneMapRoute } from './routing'
 
 // Hawker Points and reward redemption are implemented by the Rewards feature.

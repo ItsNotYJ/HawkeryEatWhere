@@ -390,6 +390,7 @@
 .qr-receipt-footer { padding-top: var(--space-4); border-top: 1px dashed var(--color-ink); text-align: center; }
 .qr-completion-receipt .qr-receipt-id { display: grid; gap: var(--space-1); margin: 0; font-size: .75rem; overflow-wrap: anywhere; }
 .qr-completion-receipt .qr-receipt-simulation { margin: var(--space-4) 0 0; font-family: var(--font-interface); font-size: .75rem; color: var(--color-pandan); }
+.qr-completion-embedded .qr-completion-receipt { width: 100%; padding-inline: var(--space-4); }
 .qr-scanner-fullscreen > .qr-camera-retry { display: flex; position: absolute; top: calc(80px + env(safe-area-inset-top)); left: var(--space-6); width: calc(100% - 48px); z-index: 2; }
 
 /* Wallet chrome stays fixed while its activity region owns scrolling. */
@@ -560,7 +561,7 @@
 .qr-checkout .qr-cdc-amount { flex: 0 1 90px; }
 .qr-cdc-amount label { display: block; margin: 0 0 var(--space-1); font-size: .75rem; }
 .qrpayment-screen .qr-cdc-amount input { width: 100%; min-height: 44px; padding: var(--space-2); font-size: 1rem; }
-.qr-checkout .qr-checkout-footer { gap: var(--space-2); z-index: 1; padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom)); }
+.qr-checkout .qr-checkout-footer { position: static; gap: var(--space-2); z-index: 1; padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom)); }
 .qr-checkout-points { margin: 0; color: var(--color-pandan); font-size: .8125rem; }
 .qr-checkout-footer > .qr-confirm-slider { display: block; flex-shrink: 0; }
 .qr-payment-icon { width: 48px; height: 32px; flex: 0 0 48px; }
@@ -638,3 +639,10 @@
 @keyframes qr-wallet-card-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) { .qr-wallet-card-art { animation: none; } }
 .qrpayment-screen .qr-wallet-default [role='status'] { margin: 0; padding: 0; border: 0; background: transparent; color: var(--color-pandan); }
+
+.qr-method-choices small { display: block; color: var(--color-ink); }
+.qr-wallet-tabs button[aria-pressed='true'] { background: var(--color-chilli); color: var(--color-paper); }
+
+.qr-generate > button .qr-link-spinner { width: 16px; height: 16px; margin: 0 8px 0 0; border-width: 2px; border-color: currentColor; border-right-color: transparent; vertical-align: middle; }
+
+.qrpayment-screen.qr-redemption-screen { padding: 0; }

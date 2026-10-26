@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
+import QrRedemptionProgress from './QrRedemptionProgress'
 import SimulatedValue from '../../components/SimulatedValue'
 import { cdcDisplayPayload } from './cdcDisplay'
 import { auth } from '../../lib/firebase'
@@ -9,17 +10,19 @@ import type { CdcWallet } from './models'
 
 export default function GenerateCdcQr({ wallet, onBack, onPaid }: { wallet: CdcWallet | null; onBack: () => void; onPaid?: () => void }) {
   const [category, setCategory] = useState<'general' | 'supermarket'>('general')
-  const [error, setError] = useState('')
   const [input, setInput] = useState('')
   const [image, setImage] = useState('')
   const [payment, setPayment] = useState<CdcQrPayment | null>(null)
+  const [progress, setProgress] = useState<'processing' | 'success' | 'failure' | 'unavailable' | null>(null)
+  const [progressMessage, setProgressMessage] = useState('')
+  const [transactionId, setTransactionId] = useState('')
   const [busy, setBusy] = useState(false)
   const pending = useRef<CdcQrPayment | null>(null)
   const generation = useRef(0)
   const paidCallback = useRef(onPaid)
   useEffect(() => { paidCallback.current = onPaid }, [onPaid])
   // Codes still expire on the server if a network failure prevents cancellation.
-  useEffect(() => () => { generation.current++; if (pending.current?.status === 'pending') void cancelCdcQr(pending.current.token).catch(() => {}) }, [])
+  useEffect(() => () => { generation.current++; if (pending.current && ['pending', 'scanned'].includes(pending.current.status)) void cancelCdcQr(pending.current.token).catch(() => {}) }, [])
   const [now, setNow] = useState(Date.now)
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer) }, [])
   const linked = wallet && wallet.linked !== false
@@ -27,35 +30,53 @@ export default function GenerateCdcQr({ wallet, onBack, onPaid }: { wallet: CdcW
   const balance = linked && expiry > now ? wallet[category === 'general' ? 'generalCents' : 'supermarketCents'] : 0
   const result = cdcDisplayPayload(input, balance, category)
   const validation = input && 'error' in result ? result.error : ''
-  const expired = payment?.status === 'pending' && payment.expiresAt <= now
+  const expired = Boolean(payment && ['pending', 'scanned'].includes(payment.status) && payment.expiresAt <= now)
   const ready = payment?.status === 'pending' && !expired && image
+  const token = payment?.token
   useEffect(() => {
-    if (!payment || payment.status !== 'pending') return
+    if (!token) return
     let stop: (() => void) | undefined
     let current = true
+    let settled = false
     const version = generation.current
     try {
       stop = watchCdcQr(auth?.currentUser?.uid ?? '', update => {
-        if (!current || generation.current !== version) return
-        if (update.token !== payment.token) {
-          setPayment(null); setImage(''); pending.current = null
-          setError('This QR code was replaced. Generate a new code.')
+        if (!current || settled || generation.current !== version) return
+        if (update.token !== token) {
+          settled = true; setImage(''); pending.current = null
+          setProgressMessage('This QR code was replaced. Check your wallet before generating a new code.'); setProgress('unavailable')
           return
         }
-        if (update.status !== 'pending') {
-          if (pending.current?.status !== 'pending') return
-          pending.current = update
+        pending.current = update
+        if (update.status === 'scanned') {
+          setImage(''); setPayment(update)
+          setProgressMessage('The merchant scanned your QR. Waiting for the merchant to confirm payment.'); setProgress('processing')
+        } else if (update.status === 'redeemed') {
+          settled = true
+          setPayment(update); setImage(''); setInput(''); setTransactionId(update.transactionId ?? '')
+          setProgressMessage('Your payment is complete. Your receipt is ready.'); setProgress('success')
+          paidCallback.current?.()
+        } else if (update.status === 'failed' || update.status === 'cancelled') {
+          settled = true
           setPayment(update); setImage('')
-          if (update.status === 'redeemed') { setInput(''); paidCallback.current?.() }
+          setProgressMessage(update.status === 'failed' ? 'The merchant could not complete this payment. Review your wallet and generate a new code.' : 'This QR authorization was cancelled.'); setProgress('failure')
         }
-      }, () => { if (current && generation.current === version) { setImage(''); setError('Payment updates disconnected. Generate a new code to reconnect.') } })
-    } catch { queueMicrotask(() => { if (current && generation.current === version) { setImage(''); setError('Payment updates are unavailable. Generate a new code to retry.') } }) }
+      }, () => {
+        if (current && !settled && generation.current === version) {
+          setImage(''); setProgressMessage('Payment updates disconnected. Payment status is unavailable. Check your wallet or receipts before trying again. A browser content blocker may be blocking Firebase.'); setProgress('unavailable')
+        }
+      })
+    } catch { queueMicrotask(() => { if (current && !settled && generation.current === version) { setImage(''); setProgressMessage('Payment status is unavailable. Check your wallet or receipts before trying again.'); setProgress('unavailable') } }) }
     return () => { current = false; stop?.() }
-  }, [payment])
+  }, [token])
+  useEffect(() => {
+    if (!expired) return
+    queueMicrotask(() => { if (!pending.current || !['pending', 'scanned'].includes(pending.current.status)) return; setImage(''); setProgressMessage('This QR code has expired. Check your receipts before generating a new code.'); setProgress('unavailable') })
+  }, [expired])
   function clearCode() {
     generation.current++
-    if (pending.current?.status === 'pending') void cancelCdcQr(pending.current.token).catch(() => {})
-    pending.current = null; setPayment(null); setImage(''); setError(''); setBusy(false)
+    if (pending.current && ['pending', 'scanned'].includes(pending.current.status)) void cancelCdcQr(pending.current.token).catch(() => {})
+    pending.current = null; setPayment(null); setImage(''); setBusy(false); setProgress(null); setProgressMessage(''); setTransactionId('')
   }
   async function generate() {
     if (busy || validation || !linked || !('cents' in result)) return
@@ -70,13 +91,14 @@ export default function GenerateCdcQr({ wallet, onBack, onPaid }: { wallet: CdcW
       pending.current = created; setPayment(created); setImage(url)
     } catch (reason) {
       if (created) void cancelCdcQr(created.token).catch(() => {})
-      if (generation.current === version) setError(reason instanceof Error ? reason.message : 'QR could not be generated. Please retry.')
+      if (generation.current === version) { setProgressMessage(reason instanceof Error ? reason.message : 'QR could not be generated. Please retry.'); setProgress('failure') }
     } finally { if (generation.current === version) setBusy(false) }
   }
   function selectCategory(value: typeof category) {
     if (value === category) return
     clearCode(); setCategory(value); setInput('')
   }
+  if (progress) return <QrRedemptionProgress key={progress} state={progress} message={progressMessage} transactionId={transactionId} onBack={clearCode} onClose={onBack} returnLabel="Return to Wallet" />
   return <section className="qrpayment-screen qr-generate-screen">
     <header className="qr-wallet-header">
       <button className="qr-wallet-icon" type="button" aria-label="Back to Wallet" onClick={onBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg></button>
@@ -98,24 +120,18 @@ export default function GenerateCdcQr({ wallet, onBack, onPaid }: { wallet: CdcW
         <small>Simulated CDC vouchers</small>
       </div>
       {!linked && <p>Link a household wallet first.</p>}
-      {payment?.status === 'redeemed' && <div className="qr-payment-cheer" role="status">
-        <div className="qr-link-confetti" aria-hidden="true">{Array.from({ length: 16 }, (_, index) => <i key={index} style={{ left: `${(index * 7) % 100}%`, animationDelay: `${(index % 5) * 90}ms` }} />)}</div>
-        <strong>Hooray! Payment successful!</strong>
-        <p>SGD <SimulatedValue label="" cents={payment.amountCents} /> redeemed. Your simulated CDC purchase is complete.</p>
-      </div>}
       {ready && <div className="qr-generate-code">
         <p>Show QR Code to Merchant to redeem.</p>
         <img src={image} width="240" height="240" alt={`${category === 'general' ? 'General' : 'Supermarket'} CDC QR code, simulated`} />
         <strong>SGD <SimulatedValue label="" cents={payment.amountCents} /></strong>
-        <small>Valid for one minute. Redeem once.</small>
+        <small>Expires in {Math.max(0, Math.ceil((payment.expiresAt - now) / 1000))} seconds. Redeem once.</small>
       </div>}
       {expired && <p role="status">This QR code has expired. Generate a new code.</p>}
       <label htmlFor="qr-display-amount">CDC Amount to Redeem: (SGD)</label>
       <input disabled={!linked || balance === 0} id="qr-display-amount" inputMode="decimal" placeholder="0.00" value={input} aria-invalid={Boolean(validation)} aria-describedby={validation ? 'qr-amount-error' : undefined} onChange={event => { clearCode(); setInput(event.target.value) }} />
       {validation && <p key={validation} id="qr-amount-error" role="alert" className="qr-inline-alert">{validation}</p>}
-      {error && <p role="alert" className="qr-inline-alert">{error}</p>}
       <p className="qr-generate-consent">Generate a QR to authorize a merchant to redeem this simulated amount.</p>
-      <button type="button" disabled={busy || !linked || !input || Boolean(validation)} onClick={() => void generate()}>{busy ? 'Generating QR code…' : ready ? 'Regenerate QR' : 'Generate QR'}</button>
+      <button type="button" aria-busy={busy} disabled={busy || !linked || !input || Boolean(validation)} onClick={() => void generate()}>{busy && <span className="qr-link-spinner" aria-hidden="true" />}{busy ? 'Generating QR code…' : ready ? 'Regenerate QR' : 'Generate QR'}</button>
     </div>
   </section>
 }

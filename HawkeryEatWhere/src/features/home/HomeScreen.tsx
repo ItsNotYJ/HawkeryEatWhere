@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import ErrorPopup from '../qrpayment/ErrorPopup'
 import QRPaymentScreen from '../qrpayment/QRPaymentScreen'
 import RewardsScreen from '../rewards/RewardsScreen'
 import SearchScreen from '../search/SearchScreen'
@@ -35,6 +36,7 @@ type Page = (typeof pages)[number]['label']
 
 function HomeScreen() {
   // Track the selected tab and hide navigation on fullscreen pages.
+  const [cameraWarning, setCameraWarning] = useState('')
   const [activePage, setActivePage] = useState<Page>('Home')
   const [searchEntry, setSearchEntry] = useState({ query: '', saved: false })
   const [paymentEntry, setPaymentEntry] = useState<'pay' | 'wallet'>('pay')
@@ -54,13 +56,14 @@ function HomeScreen() {
   const screen = {
     Home: <HomeDashboard onSearch={(query, saved = false) => { setCentreEntry(undefined); setSearchEntry({ query, saved }); setActivePage('Search') }} onCentre={(id, saved = true) => { setCentreEntry(id); setSearchEntry({ query: '', saved }); setActivePage('Search') }} onWallet={() => { setPaymentEntry('wallet'); setActivePage('Scan QR') }} onRewards={(section = 'Vouchers', rewardId) => { setRewardsEntry({ section, rewardId }); setActivePage('Rewards') }} />,
     Search: <SearchScreen initialQuery={searchEntry.query} initialSaved={searchEntry.saved} initialCentreId={centreEntry} onBack={() => setActivePage('Home')} />,
-    'Scan QR': <QRPaymentScreen initialMode={paymentEntry} onBack={() => setActivePage('Home')} />,
+    'Scan QR': <QRPaymentScreen initialMode={paymentEntry} onBack={warning => { setCameraWarning(warning ?? ''); setActivePage('Home') }} />,
     Rewards: <RewardsScreen initialSection={rewardsEntry.section} initialRewardId={rewardsEntry.rewardId} />,
     Trails: <TrailsScreen />,
   }[activePage]
 
   return (
     <main className={`home-screen${activePage === 'Scan QR' || activePage === 'Search' ? ' home-screen-scanner' : ''}${activePage === 'Rewards' ? ' home-screen--rewards' : ''}`}>
+      <ErrorPopup title="Camera access required" message={cameraWarning} onDismiss={() => setCameraWarning('')} />
       {/* Changing this key replays the page entrance transition. */}
       <section key={activePage} className="home-page">
         {activePage === 'Home' && merchantAllowed && <button className="home-merchant-toggle" type="button" onClick={() => setMerchantMode(true)}>Switch to merchant mode</button>}

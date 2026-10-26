@@ -246,3 +246,43 @@ Membership uses the sum of positive points events in the current Singapore calen
 The annual query starts at midnight on 1 January Singapore time and ends before midnight on the following 1 January. It uses the existing point event timestamp index and owner read rules. No Function deployment, schema migration or client points write is needed for this calculation. Existing totals may change because balances and incomplete counters no longer stand in for recorded yearly earnings. Historical credits without a point event cannot be reconstructed safely. The current implementation reads one owner year of events, replace it with a trusted aggregate if annual activity becomes large. Publish the frontend and the discovery endpoint to release these changes together.
 
 Favourite location cards explicitly align their contents to the top and prevent thumbnails from shrinking. Images meet the inner top border and keep the same aspect ratio across the row. Text keeps 12 pixel padding, with spare height below shorter content rather than above the image.
+
+
+## Reward voucher payment setup
+
+General reward vouchers now apply at merchant checkout. Supermarket reward vouchers are redeemed through a three minute QR authorization in Rewards Wallet and confirmed in the admin Supermarket merchant mode. Both flows use trusted Functions and preserve single use. Use VITE_USE_REAL_FUNCTIONS set to true for persisted payment history and wallet integration. The existing admin account and cdcMerchant custom claim are reused.
+
+Build the Functions workspace and deploy commitSimulatedPurchase, redeemCdcQr, createVoucherQr, cancelVoucherQr, inspectVoucherQr and redeemVoucherQr together with the frontend release. No Firestore Rules deployment or existing voucher migration is required. Full behavior, acceptance scenarios and verification commands are documented in src/features/qrpayment/README.md.
+
+
+## Scan QR camera access
+
+Scan QR starts the rear camera on entry and has no Stop camera button or manual merchant input. Denied or unavailable camera access returns to Home with a Camera access required warning. An unanswered request follows the same path after twenty seconds. A later permission result cannot reopen a closed scanner or redirect another visit. Reentering Scan QR attempts camera access again.
+
+CDC wallet linking is opened explicitly from CDC Wallet, including for unlinked users. The legacy VITE_FORCE_CDC_LINK_PROMPT flag no longer opens an invitation over the scanner. Direct Wallet entry remains independent of camera permission. Admin merchant scanners retain their existing controls and manual payload input. This customer flow follows the camera unavailable exception in UC 18 and replaces the optional manual customer fallback at the user request.
+
+
+## Voucher QR deployment
+
+The QR authorization Function is exported as createVoucherQr, not createVoucher. From the HawkeryEatWhere directory, build Functions first. The following commands deploy the complete voucher QR flow, including creation, owner cancellation, merchant preview and merchant confirmation. Run them only when a deployment is intended.
+
+```sh
+npm --prefix functions run build
+npx firebase deploy --project hawkeryeatwhere-sc2006 --only functions:createVoucherQr,functions:cancelVoucherQr,functions:inspectVoucherQr,functions:redeemVoucherQr
+```
+
+Reward claiming now hides eligibility feedback after confirmation and shows a small spinner while the request is pending. Supermarket QR authorization stays inside the original voucher detail banner, including loading, retry, expiry and completion states. Checkout shows available general voucher counts, downward selector arrows and one remaining payable total.
+
+
+## QR transaction state deployment
+
+Deploy the updated frontend and the following Functions together for merchant review notifications and three minute supermarket reward QR expiry. CDC QR expiry remains one minute. The existing owner read Rules cover these status fields, so no Rules update is required.
+
+```sh
+npm --prefix functions run build
+npx firebase deploy --project hawkeryeatwhere-sc2006 --only functions:commitSimulatedPurchase,functions:inspectCdcQr,functions:cancelCdcQr,functions:redeemCdcQr,functions:unlinkHouseholdWallet,functions:createVoucherQr,functions:inspectVoucherQr,functions:cancelVoucherQr,functions:redeemVoucherQr
+```
+
+Payment status screens now use the normal transaction animations and stored receipts. Merchant inspection reports scanned without consuming value. Confirmation supplies success atomically with its receipt. Expired codes and disconnected listeners show an uncertain status and direct users to check records before retrying. In Brave or a content blocker, allow the app Firestore requests if the browser console reports ERR_BLOCKED_BY_CLIENT for Listen Channel. This browser error does not establish that a payment failed.
+
+Receipt points totals also require the updated commitSimulatedPurchase, redeemCdcQr and redeemVoucherQr Functions. They share the purchase commit code and now save pointsBalanceBefore and pointsBalanceAfter atomically with each receipt. Older persisted receipts use the existing purchase point event when available. No Rules or data migration is required. Embedded receipts use the containing banner close button.
