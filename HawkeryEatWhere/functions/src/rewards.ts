@@ -70,8 +70,6 @@ export async function redeemRewardForUser(
 ): Promise<OperationResult<RedeemRewardResult>> {
   const envelopeError = checkEnvelope<RedeemRewardResult>(uid, input)
   if (envelopeError) return envelopeError
-  const reward = CATALOGUE.find((r) => r.id === input.payload?.rewardId)
-  if (!reward || !reward.available || input.payload.costPoints !== reward.costPoints) return fail('validation')
 
   const owner = db.collection('users').doc(uid!)
   const marker = owner.collection('rewardCommits').doc(input.requestId)
@@ -81,6 +79,8 @@ export async function redeemRewardForUser(
     return await db.runTransaction(async (tx) => {
       const prior = await tx.get(marker)
       if (prior.exists) return { ok: true, result: prior.data()!.result as RedeemRewardResult }
+      const reward = CATALOGUE.find((r) => r.id === input.payload?.rewardId)
+      if (!reward || !reward.available || input.payload.costPoints !== reward.costPoints) return fail<RedeemRewardResult>('validation')
       const pointsData = (await tx.get(pointsRef)).data()
       const year = singaporeYear(new Date())
       const balance = pointsData?.year && pointsData.year !== year ? 0 : pointsData?.pointsBalance ?? 0
@@ -94,6 +94,8 @@ export async function redeemRewardForUser(
       tx.set(owner.collection('pointEvents').doc(voucherRef.id), {
         points: -reward.costPoints,
         reason: `Redeemed ${reward.title}`,
+        source: { kind: 'voucher', id: voucherRef.id },
+        balanceAfter: pointsBalance,
         at: now,
         simulated: true,
       })
@@ -141,6 +143,7 @@ async function changePoints(
       tx.set(owner.collection('pointEvents').doc(`pc_${requestId}`), {
         points: delta,
         reason,
+        balanceAfter: result.pointsBalance,
         at: Timestamp.now(),
         simulated: true,
       })

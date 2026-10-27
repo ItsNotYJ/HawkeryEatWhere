@@ -220,16 +220,6 @@
 }
 
 /* Reward detail and redeem sheet. */
-.rewards-sheet-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding: var(--space-4);
-  background: rgb(41 37 31 / 45%);
-}
 
 .rewards-sheet {
   position: relative;
@@ -680,3 +670,51 @@
 .rewards-success h2 { margin:0; text-align:center; }
 
 .rewards-expiry { margin:12px 4px 0; font-size:13px; color:var(--color-ink); }
+
+.reward-card--supermarket { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.reward-card--supermarket > .voucher-artwork { grid-column: 1 / -1; }
+.reward-card--supermarket .reward-status { justify-self: start; max-width: 100%; }
+.reward-card--supermarket .reward-card-desc { display: none; }
+.reward-card--supermarket .voucher-artwork-value { right: 8%; font-size: 28px; }
+.reward-card--supermarket .voucher-artwork-value small { display: none; }
+.reward-card--supermarket .voucher-artwork-demo { left: var(--space-1); bottom: var(--space-1); padding: var(--space-1); font-size: 10px; }
+.rewards-sheet > .voucher-artwork { max-width: 360px; margin: 0 auto var(--space-4); }
+.rewards-tabs button, .rewards-filters button { min-height: 44px; }
+.rewards-sheet { position: fixed; inset: auto 0 0; z-index: 10; margin: 0 auto; border: 0; color: var(--color-ink); }
+.rewards-sheet::backdrop { background: var(--color-scrim); }
+.rewards-sheet-close { z-index: 1; }
+.history-activity { width: 100%; min-height: 64px; border: 0; border-bottom: 1px solid var(--color-clay); background: transparent; color: var(--color-ink); text-align: left; cursor: pointer; }
+.points-activity-dialog > h2 { padding-top: var(--space-4); }
+.points-activity-dialog .qrpayment-screen { min-height: 0; padding: var(--space-4) 0; }
+.points-activity-dialog .qr-receipt { width: 100%; margin-inline: 0; }
+.points-activity-dialog .qr-checkout-header { display: none; }
+.reward-card .reward-card-desc { display: none; }
+
+.rewards-medal { border: 0; font: inherit; color: inherit; cursor: pointer; min-width: 44px; min-height: 44px; }
+.membership-tiers-banner { position: fixed; inset: 0 0 auto; margin: 0 auto; width: min(100%, 640px); max-height: 90dvh; overflow-y: auto; padding: 20px; border: 1px solid var(--color-clay); border-radius: 0 0 24px 24px; color: var(--color-ink); background: var(--color-paper); touch-action: pan-x; animation: tiers-enter 180ms ease-out; }
+.membership-tiers-banner::backdrop { background: rgb(41 37 31 / 35%); }
+.membership-tiers-banner header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.membership-tiers-banner h2 { margin: 0; font-family: var(--font-display); font-size: 24px; }
+.membership-tiers-banner header button { flex-shrink: 0; min-width: 44px; min-height: 44px; border: 1px solid var(--color-clay); border-radius: 50%; color: var(--color-ink); background: var(--color-cream); font-size: 24px; cursor: pointer; }
+.membership-tiers-banner p { font-size: 14px; }
+.membership-tiers-banner ul { padding: 0; margin: 16px 0; list-style: none; }
+.membership-tiers-banner li { display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--color-clay); }
+.membership-tiers-banner .tier-icon { width: 32px; height: 32px; }
+.membership-tiers-hint { margin-bottom: 0; text-align: center; }
+@keyframes tiers-enter { from { transform: translateY(-24px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .membership-tiers-banner { animation: none; } }
+
+button.voucher-card { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+
+
+.voucher-qr-banner { margin-bottom: var(--space-4); padding: var(--space-4); border: 1px solid var(--color-clay); border-radius: var(--space-4); background: var(--color-cream); }
+.voucher-qr-banner h3 { margin: 0 36px var(--space-3) 0; font-size: 1.125rem; }
+.voucher-qr-banner .qr-generate-code { margin-bottom: 0; }
+.rewards-button-spinner { display: inline-block; width: 16px; height: 16px; margin-right: 8px; vertical-align: middle; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: rewards-button-spin 700ms linear infinite; }
+@keyframes rewards-button-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rewards-button-spinner { animation: none; } }
+
+.voucher-qr-banner .qr-payment-progress { min-height: 0; padding: var(--space-4) 0; }
+.voucher-qr-banner .qr-payment-animation { width: min(180px, 100%); }
+.voucher-qr-banner .qr-payment-progress > button { margin-top: var(--space-3); }
+.voucher-qr-banner .qrpayment-screen { min-height: 0; padding: 0; }

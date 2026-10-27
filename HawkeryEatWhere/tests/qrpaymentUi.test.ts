@@ -11,10 +11,14 @@ import { linkHouseholdWallet, unlinkHouseholdWallet, listWalletEvents, readWalle
 import { readPendingPurchase } from '../src/features/qrpayment/pendingPurchase'
 
 const { commit, generate, refreshWallet, createQr, cancelQr, watchQr, inspectQr, redeemQr, merchantAccess } = vi.hoisted(() => ({ commit: vi.fn(), generate: vi.fn(), refreshWallet: vi.fn(), createQr: vi.fn(), cancelQr: vi.fn(), watchQr: vi.fn(), inspectQr: vi.fn(), redeemQr: vi.fn(), merchantAccess: vi.fn() }))
+const voucherMocks = vi.hoisted(() => ({ load: vi.fn(), create: vi.fn(), cancel: vi.fn(), watch: vi.fn(), inspect: vi.fn(), redeem: vi.fn() }))
+vi.mock('../src/features/rewards/voucherPaymentService', () => ({ loadGeneralVouchers: voucherMocks.load, createVoucherQr: voucherMocks.create, cancelVoucherQr: voucherMocks.cancel, watchVoucherQr: voucherMocks.watch, inspectVoucherQr: voucherMocks.inspect, redeemVoucherQr: voucherMocks.redeem }))
+vi.mock('../src/contract/callable', () => ({ callableOperations: { commitSimulatedPurchase: commit } }))
 const preferenceMocks = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn() }))
 vi.mock('../src/features/qrpayment/paymentPreferencesService', () => ({ readDefaultPaymentMethod: preferenceMocks.read, saveDefaultPaymentMethod: preferenceMocks.save }))
 vi.mock('../src/features/qrpayment/cdcQrService', () => ({ createCdcQr: createQr, cancelCdcQr: cancelQr, watchCdcQr: watchQr, inspectCdcQr: inspectQr, redeemCdcQr: redeemQr, hasMerchantAccess: merchantAccess }))
 vi.mock('../src/lib/firebase', () => ({ auth: { currentUser: { uid: 'ui-user' } }, firebaseApp: null }))
+vi.mock('../src/features/home/HomeDashboard', () => ({ default: () => createElement('h1', null, 'Home') }))
 vi.mock('../src/contract/provider', () => ({ getOperations: () => ({ commitSimulatedPurchase: commit }) }))
 vi.mock('lottie-web/build/player/lottie_light', () => ({ default: { loadAnimation: vi.fn(() => ({ addEventListener: vi.fn(), destroy: vi.fn(), goToAndStop: vi.fn(), goToAndPlay: vi.fn() })) } }))
 vi.mock('qrcode', () => ({ default: { toDataURL: generate } }))
@@ -25,8 +29,11 @@ beforeEach(async () => {
   vi.stubGlobal('navigator', Object.create(navigator, {
     userAgent: { value: navigator.userAgent },
     platform: { value: navigator.platform },
-    mediaDevices: { value: { getUserMedia: vi.fn(() => new Promise(() => {})) } },
+    mediaDevices: { value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [] }) } },
   }))
+  voucherMocks.load.mockReset().mockResolvedValue([])
+  voucherMocks.create.mockReset(); voucherMocks.cancel.mockReset().mockResolvedValue(null); voucherMocks.watch.mockReset().mockReturnValue(vi.fn()); voucherMocks.inspect.mockReset(); voucherMocks.redeem.mockReset()
+  vi.spyOn(BrowserQRCodeReader.prototype, 'decodeFromStream').mockResolvedValue({ stop: vi.fn() })
   preferenceMocks.read.mockReset().mockResolvedValue(null); preferenceMocks.save.mockReset().mockResolvedValue(undefined)
   commit.mockReset(); generate.mockReset(); refreshWallet.mockReset().mockResolvedValue(wallet); sessionStorage.clear()
   generate.mockResolvedValue('data:image/png;base64,demo')
@@ -55,7 +62,10 @@ async function submit() {
 }
 async function renderPay() { await act(async () => root.render(createElement(ScanAndPay, { wallet, refreshWallet, enabled: true, onCommitted: vi.fn().mockResolvedValue(undefined) }))) }
 async function merchant(id = 'm2') {
-  await input('merchant-id', id); await submit()
+  if (container.querySelector<HTMLFormElement>('.qr-manual-form')?.hidden) {
+    const callback = vi.mocked(BrowserQRCodeReader.prototype.decodeFromStream).mock.calls.at(-1)![2]
+    await act(async () => callback!({ getText: () => `HEW-MERCHANT:${id}` } as never, undefined, { stop: vi.fn() }))
+  } else { await input('merchant-id', id); await submit() }
 }
 
 async function slideConfirm() {
@@ -199,7 +209,7 @@ test('empty history has no receipt', async () => {
   expect(container.querySelector('[aria-label="Digital receipt"]')).toBeNull()
 })
 
-test('Scan QR hides tab navigation, manual entry opens payment, and Back restores Home', async () => {
+test('Scan QR starts the camera, decoded QR opens payment, and Back restores Home', async () => {
   vi.spyOn(BrowserQRCodeReader.prototype, 'decodeFromStream').mockImplementation(() => new Promise(() => {}))
   const { default: HomeScreen } = await import('../src/features/home/HomeScreen')
   await act(async () => root.render(createElement(HomeScreen)))
@@ -208,7 +218,7 @@ test('Scan QR hides tab navigation, manual entry opens payment, and Back restore
   expect(container.querySelector('video[aria-label="Merchant QR camera preview"]')).toBeTruthy()
   expect(container.querySelector('.qr-wallet-screen')).toBeNull()
   expect(container.textContent).not.toContain('Skip scanning')
-  await click('Stop camera'); await merchant()
+  await merchant()
   expect(container.querySelector('#purchase-amount')).toBeTruthy()
   expect(container.textContent).toContain('Uncle Lim Chicken Rice')
   await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Close scanner and return to Home"]')!.click())
@@ -243,7 +253,7 @@ test('payment sheet has icons, closes on selection, backdrop, Escape and close, 
   commit.mockResolvedValue({ ok: true, result: { transactionId: 'new' } })
   await renderPay(); await merchant(); await input('purchase-amount', '8.50')
   await click('Select payment method')
-  const sheet = container.querySelector<HTMLDialogElement>('.qr-method-sheet')!
+  const sheet = container.querySelector<HTMLDialogElement>('[aria-labelledby="payment-method-title"]')!
   expect(sheet.open).toBe(true)
   expect(sheet.querySelectorAll('.qr-payment-icon')).toHaveLength(4)
   await click('Close payment methods')
@@ -270,7 +280,7 @@ test('payment sheet has icons, closes on selection, backdrop, Escape and close, 
 
 test('local wallet provides three hundred general CDC dollars at hawker checkout', async () => {
   await act(async () => root.render(createElement(QRPaymentScreen)))
-  await click('Stop camera'); await merchant(); await input('purchase-amount', '8.50')
+  await merchant(); await input('purchase-amount', '8.50')
   expect(container.querySelector('.qr-cdc-row')?.textContent).toContain('300.00')
   expect(commit).not.toHaveBeenCalled()
 })
@@ -278,7 +288,7 @@ test('local wallet provides three hundred general CDC dollars at hawker checkout
 test('paper receipt keeps purchase details and its cross returns Home', async () => {
   const { default: PaymentReceipt } = await import('../src/features/qrpayment/PaymentReceipt')
   const home = vi.fn()
-  const receipt = { transactionId: 'txn-123', merchantId: 'm2', merchantName: 'Uncle Lim Chicken Rice', stallNumber: '02-12', centreId: 'Chinatown Complex', amountCents: 850, allocation: { generalCents: 500, supermarketCents: 0, voucherCents: 0, otherCents: 350, cashCents: 0 }, pointsEarned: 8, at: Date.parse('2026-10-25T15:03:05.000Z'), simulated: true as const, cdcAppliedCents: 500, voucherAppliedCents: 0 }
+  const receipt = { transactionId: 'txn-123', merchantId: 'm2', merchantName: 'Uncle Lim Chicken Rice', stallNumber: '02-12', centreId: 'Chinatown Complex', amountCents: 850, allocation: { generalCents: 500, supermarketCents: 0, voucherCents: 0, otherCents: 350, cashCents: 0 }, pointsEarned: 8, pointsBalanceBefore: 100, pointsBalanceAfter: 108, at: Date.parse('2026-10-25T15:03:05.000Z'), simulated: true as const, cdcAppliedCents: 500, voucherAppliedCents: 0 }
   await act(async () => root.render(createElement(PaymentReceipt, { receipt, onHome: home })))
   expect(container.textContent).toContain('Payment complete')
   expect(container.querySelector('.qr-receipt-id')?.textContent).toBe('Receipt No.:txn-123')
@@ -288,6 +298,7 @@ test('paper receipt keeps purchase details and its cross returns Home', async ()
   expect([...container.querySelectorAll('dt')].map(element => element.textContent)).toEqual(['CDC vouchers', 'Other payment'])
   expect(container.querySelector('.qr-receipt-simulation')?.textContent).toBe('Simulated payment')
   expect(container.querySelector('.qr-receipt-points')?.textContent).toBe('Hawker Points earned+8')
+  expect(container.textContent).toContain('Total Hawker Points100 + 8 = 108')
   expect(container.textContent).not.toContain('Transaction history')
   expect(container.textContent).not.toContain('CDC wallet')
   expect(container.textContent).not.toContain('Close receipt')
@@ -309,7 +320,7 @@ test('a late camera stream cannot stop the active StrictMode camera', async () =
   await act(async () => root.render(createElement(StrictMode, null, createElement(MerchantScanner, { fullScreen: true, onMerchant: vi.fn() }))))
   expect(decode).toHaveBeenCalledTimes(1)
   expect(container.textContent).not.toContain('Camera ready. Point it at a merchant QR.')
-  expect(container.querySelector('.qr-camera-caption')?.textContent).toBe('Align the Merchant QR inside the frame to scan.')
+  expect(container.querySelector('.qr-camera-caption')?.textContent).toContain('Keep the whole QR and its white border visible.')
   await act(async () => resolveOld(oldStream))
   expect(oldStop).toHaveBeenCalled()
   expect(activeStop).not.toHaveBeenCalled()
@@ -511,10 +522,9 @@ test.each([true, [false, true]])('torch toggles the current camera and releases 
   expect(track.applyConstraints).toHaveBeenLastCalledWith({ advanced: [{ torch: false }] })
   expect(button.getAttribute('aria-pressed')).toBe('false')
   await act(async () => button.click())
-  await click('Stop camera')
+  await act(async () => root.render(null))
   expect(track.stop).toHaveBeenCalled()
-  expect(button.disabled).toBe(true)
-  expect(button.getAttribute('aria-pressed')).toBe('false')
+  expect(container.querySelector('video')).toBeNull()
 })
 
 test('a torch hardware error disables torch without stopping scanning', async () => {
@@ -531,15 +541,16 @@ test('a torch hardware error disables torch without stopping scanning', async ()
 })
 
 
-test('live redemption hides the used code and shows one celebration with confetti', async () => {
+test('confirmed CDC redemption hides the code and shows the shared success animation once', async () => {
   const paid = vi.fn()
   await act(async () => root.render(createElement(GenerateCdcQr, { wallet, onBack: vi.fn(), onPaid: paid })))
   await input('qr-display-amount', '5'); await click('Generate QR')
   const notify = watchQr.mock.calls.at(-1)![1]
   await act(async () => notify({ token: 'a'.repeat(64), category: 'general', amountCents: 500, status: 'redeemed', transactionId: 'cdc-txn', expiresAt: Date.now() + 60000 }))
   expect(container.querySelector('img')).toBeNull()
-  expect(container.querySelector('.qr-payment-cheer')?.textContent).toContain('Payment successful')
-  expect(container.querySelectorAll('.qr-link-confetti i')).toHaveLength(16)
+  expect(container.querySelector('.qr-payment-progress')?.textContent).toContain('Payment successful')
+  expect(container.querySelector('.qr-payment-animation')).toBeTruthy()
+  await act(async () => notify({ token: 'a'.repeat(64), status: 'redeemed', transactionId: 'cdc-txn' }))
   expect(paid).toHaveBeenCalledTimes(1)
 })
 
@@ -578,14 +589,17 @@ test('authorization failures preserve the amount and live update failure hides t
   createQr.mockRejectedValueOnce(new Error('Your CDC balance is unavailable.'))
   await act(async () => root.render(createElement(GenerateCdcQr, { wallet, onBack: vi.fn() })))
   await input('qr-display-amount', '5'); await click('Generate QR')
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain('balance is unavailable')
+  expect(container.querySelector('.qr-payment-progress')?.textContent).toContain('balance is unavailable')
+  await click('Back to QR')
   expect(container.querySelector<HTMLInputElement>('#qr-display-amount')?.value).toBe('5')
   expect(container.querySelector('img')).toBeNull()
   await click('Generate QR')
   expect(container.querySelector('img')).toBeTruthy()
   await act(async () => watchQr.mock.calls.at(-1)![2]())
   expect(container.querySelector('img')).toBeNull()
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain('disconnected')
+  expect(container.querySelector('.qr-payment-progress')?.textContent).toContain('disconnected')
+  expect(container.querySelector('.qr-payment-progress h2')?.textContent).toBe('Payment status unavailable')
+  await click('Back to QR')
   await input('qr-display-amount', '6')
   expect(cancelQr).toHaveBeenCalledWith('a'.repeat(64))
 })
@@ -648,6 +662,7 @@ test('a code hides after one minute and regeneration resets expiry for the full 
   expect(container.querySelector('img')).toBeNull()
   expect(container.textContent).toContain('This QR code has expired.')
   expect(container.querySelector('[role="alert"]')).toBeNull()
+  await click('Back to QR')
   await click('Generate QR')
   expect(container.querySelector('img')).toBeTruthy()
   expect(commit).not.toHaveBeenCalled()
@@ -838,6 +853,16 @@ test('Wallet opens General by default with all merchant purchases even without a
   expect(onReceipt).toHaveBeenCalledExactlyOnceWith('merchant-0')
 })
 
+test('direct Wallet entry avoids the camera and returns to Home', async () => {
+  const onBack = vi.fn()
+  await act(async () => root.render(createElement(QRPaymentScreen, { initialMode: 'wallet', onBack })))
+  expect(container.querySelector('#qr-wallet-tab-overview')?.getAttribute('aria-selected')).toBe('true')
+  expect(container.querySelector('video')).toBeNull()
+  expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled()
+  await click('Back to Home')
+  expect(onBack).toHaveBeenCalledOnce()
+})
+
 test('saving a wallet method preselects it in upcoming checkout', async () => {
   await act(async () => root.render(createElement(QRPaymentScreen)))
   await click('CDC Wallet')
@@ -845,8 +870,8 @@ test('saving a wallet method preselects it in upcoming checkout', async () => {
   expect(preferenceMocks.save).toHaveBeenCalledExactlyOnceWith('ui-user', 'Google Pay')
   expect(container.querySelector('.qr-wallet-default-method')?.textContent).toContain('Google Pay')
   expect(container.textContent).toContain('Default payment method saved.')
-  await click('Back to scanner'); await click('Stop camera'); await merchant(); await input('purchase-amount', '10')
-  expect(container.querySelector('.qr-method-row')?.textContent).toContain('Google Pay')
+  await click('Back to scanner'); await merchant(); await input('purchase-amount', '10')
+  expect(container.querySelector('[aria-label="Select payment method"]')?.textContent).toContain('Google Pay')
   expect(container.querySelector<HTMLInputElement>('.qr-confirm-slider input')!.disabled).toBe(false)
   expect(commit).not.toHaveBeenCalled()
 })
@@ -866,8 +891,8 @@ test('failed preference save retains the saved method and offers selection again
 test('a missing or unavailable saved preference leaves normal method selection available', async () => {
   preferenceMocks.read.mockRejectedValueOnce(new Error('offline'))
   await act(async () => root.render(createElement(QRPaymentScreen)))
-  await click('Stop camera'); await merchant(); await input('purchase-amount', '10')
-  expect(container.querySelector('.qr-method-row')?.textContent).toContain('Select payment method')
+  await merchant(); await input('purchase-amount', '10')
+  expect(container.querySelector('[aria-label="Select payment method"]')?.textContent).toContain('Select payment method')
   await click('Select payment method'); await click('Debit / Credit Card')
   expect(container.querySelector<HTMLInputElement>('.qr-confirm-slider input')!.disabled).toBe(false)
   expect(commit).not.toHaveBeenCalled()
@@ -879,7 +904,7 @@ test('a late default preference never replaces a user method override', async ()
   await merchant(); await input('purchase-amount', '10')
   await click('Select payment method'); await click('Debit / Credit Card')
   await act(async () => root.render(createElement(ScanAndPay, { ...props, defaultPaymentMethod: 'Google Pay' })))
-  expect(container.querySelector('.qr-method-row')?.textContent).toContain('Debit / Credit Card')
+  expect(container.querySelector('[aria-label="Select payment method"]')?.textContent).toContain('Debit / Credit Card')
   expect(commit).not.toHaveBeenCalled()
 })
 
@@ -902,4 +927,234 @@ test('General transaction history opens the persisted receipt snapshot and retur
     expect(container.querySelector('h1')?.textContent).toBe('Wallet')
     expect(container.querySelector('#qr-wallet-tab-overview')?.getAttribute('aria-selected')).toBe('true')
   } finally { record.transactions = originalTransactions; record.receipts = originalReceipts }
+})
+
+
+test('general voucher covers a smaller order without a payment method or negative total', async () => {
+  voucherMocks.load.mockResolvedValue([{ voucherId: 'general-5', rewardId: 'r_hew_5', title: '$5 HawkeryEatWhere Voucher', faceValueCents: 500, expiresAt: Date.now() + 60000, status: 'available' }])
+  commit.mockResolvedValue({ ok: true, result: { transactionId: 'voucher-order' } })
+  await renderPay(); await merchant(); await input('purchase-amount', '3')
+  expect(container.querySelector('[aria-label="Select general voucher"]')?.textContent).toContain('You have 1 voucher available')
+  await click('Select general voucher'); await click('$5 HawkeryEatWhere VoucherSGD 5.00›')
+  expect(container.querySelector('.qr-checkout-footer')?.textContent).toContain('Voucher applied, SGD3.00')
+  expect(container.querySelector('.qr-checkout-footer')?.textContent).toContain('Remaining to pay, SGD0.00')
+  expect(container.querySelector('.qr-checkout-footer')?.textContent).not.toContain('-')
+  await slideConfirm()
+  expect(commit).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({ voucherId: 'general-5', amountCents: 300, allocation: { generalCents: 0, supermarketCents: 0, voucherCents: 300, otherCents: 0, cashCents: 0 } }) }))
+})
+
+test('general voucher selection resets CDC and PayNow amounts and supports removal', async () => {
+  voucherMocks.load.mockResolvedValue([{ voucherId: 'general-2', rewardId: 'r_hew_2', title: '$2 HawkeryEatWhere Voucher', faceValueCents: 200, expiresAt: Date.now() + 60000, status: 'available' }])
+  await renderPay(); await merchant(); await input('purchase-amount', '5')
+  await click('Use CDC vouchers')
+  await click('Select general voucher'); await click('$2 HawkeryEatWhere VoucherSGD 2.00›')
+  expect(container.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('false')
+  await click('Use CDC vouchers')
+  expect(container.querySelector<HTMLInputElement>('#cdc-amount')?.value).toBe('3.00')
+  await click('Remove voucher')
+  expect(container.querySelector('.qr-checkout-footer')?.textContent).toContain('Remaining to pay, SGD2.00')
+})
+
+test('empty and failed voucher loads preserve checkout and offer retrieval retry', async () => {
+  await renderPay(); await merchant()
+  expect(container.querySelector('[aria-label="Select general voucher"]')?.textContent).toContain('No vouchers available')
+  await click('Back to scanner')
+  voucherMocks.load.mockRejectedValueOnce(new Error('offline'))
+  await merchant()
+  expect(container.textContent).toContain('Vouchers unavailable')
+  await click('Retry vouchers')
+  expect(container.textContent).toContain('No vouchers available')
+  await input('purchase-amount', '1'); await click('Select payment method'); await click('Debit / Credit Card')
+  expect(container.querySelector<HTMLInputElement>('.qr-confirm-slider input')?.disabled).toBe(false)
+})
+
+test('supermarket merchant mode scans voucher payloads and confirms the trusted value', async () => {
+  const { default: MerchantCdcScreen } = await import('../src/features/qrpayment/MerchantCdcScreen')
+  voucherMocks.inspect.mockResolvedValue({ amountCents: 500, title: '$5 FairPrice Voucher', merchantName: 'Market Pantry Supermarket' })
+  voucherMocks.redeem.mockResolvedValue({ transactionId: 'supermarket-order' })
+  await act(async () => root.render(createElement(MerchantCdcScreen, { onBack: vi.fn() })))
+  await click('Supermarket merchant')
+  await input('merchant-id', `HEW-VOUCHER:v1:${'a'.repeat(64)}`); await submit()
+  expect(voucherMocks.inspect).toHaveBeenCalledWith('a'.repeat(64))
+  expect(container.textContent).toContain('$5 FairPrice Voucher')
+  await click('Confirm redemption')
+  expect(voucherMocks.redeem).toHaveBeenCalledWith('a'.repeat(64))
+  expect(container.textContent).toContain('Payment received!')
+  expect(redeemQr).not.toHaveBeenCalled()
+})
+
+test.each([false, true])('HD camera continues scanning when optional autofocus fails, failure %s', async fails => {
+  const { default: MerchantScanner } = await import('../src/features/qrpayment/MerchantScanner')
+  const track = { getCapabilities: () => ({ focusMode: ['continuous'] }), stop: vi.fn(), applyConstraints: fails ? vi.fn().mockRejectedValue(new Error('Unsupported focus')) : vi.fn().mockResolvedValue(undefined) }
+  const stream = { getTracks: () => [track], getVideoTracks: () => [track] }
+  vi.mocked(navigator.mediaDevices.getUserMedia).mockResolvedValue(stream as unknown as MediaStream)
+  const decode = vi.spyOn(BrowserQRCodeReader.prototype, 'decodeFromStream').mockResolvedValue({ stop: vi.fn() } as never)
+  await act(async () => root.render(createElement(MerchantScanner, { fullScreen: true, onMerchant: vi.fn() })))
+  expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } })
+  expect(track.applyConstraints).toHaveBeenCalledWith({ advanced: [{ focusMode: 'continuous' }] })
+  expect(decode).toHaveBeenCalledOnce()
+  await act(async () => root.render(null))
+  expect(track.stop).toHaveBeenCalled()
+})
+
+test('a definitively rejected voucher unlocks checkout without replaying stale amounts', async () => {
+  voucherMocks.load.mockResolvedValue([{ voucherId: 'general-5', rewardId: 'r_hew_5', title: '$5 HawkeryEatWhere Voucher', faceValueCents: 500, expiresAt: Date.now() + 60000, status: 'available' }])
+  commit.mockResolvedValue({ ok: false, error: { kind: 'conflict' } })
+  await renderPay(); await merchant(); await input('purchase-amount', '3')
+  expect(container.querySelector('[aria-label="Select general voucher"]')?.textContent).toContain('You have 1 voucher available')
+  await click('Select general voucher'); await click('$5 HawkeryEatWhere VoucherSGD 5.00›')
+  await slideConfirm()
+  expect(readPendingPurchase('ui-user')).toBeNull()
+  await click('Back to checkout')
+  expect(container.querySelector<HTMLInputElement>('#purchase-amount')?.disabled).toBe(false)
+  expect(container.textContent).toContain('Select a payment method')
+})
+
+test.each(['NotAllowedError', 'PermissionDeniedError'])('Scan QR returns Home with a warning after %s and retries on reentry', async name => {
+  vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(new DOMException('Camera denied', name))
+  const { default: HomeScreen } = await import('../src/features/home/HomeScreen')
+  await act(async () => root.render(createElement(HomeScreen)))
+  await click('Scan QR')
+  expect(container.querySelector('nav[aria-label="Main navigation"]')).toBeTruthy()
+  expect(container.querySelector('video')).toBeNull()
+  expect(container.querySelector('dialog[open]')?.textContent).toContain('Scan QR requires access to your device’s camera to work.')
+  expect(commit).not.toHaveBeenCalled()
+  await click('OK'); await click('Scan QR')
+  expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2)
+  expect(container.querySelector('video')).toBeTruthy()
+  expect([...container.querySelectorAll('button')].some(button => button.textContent === 'Stop camera')).toBe(false)
+  expect(container.querySelector<HTMLFormElement>('.qr-manual-form')?.hidden).toBe(true)
+})
+
+test('an unanswered camera prompt returns Home and a late stream is released', async () => {
+  vi.useFakeTimers()
+  let finish: (stream: MediaStream) => void = () => {}
+  vi.mocked(navigator.mediaDevices.getUserMedia).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const stop = vi.fn()
+  const { default: HomeScreen } = await import('../src/features/home/HomeScreen')
+  await act(async () => root.render(createElement(HomeScreen)))
+  await click('Scan QR')
+  await act(async () => { vi.advanceTimersByTime(20000) })
+  expect(container.querySelector('nav[aria-label="Main navigation"]')).toBeTruthy()
+  expect(container.querySelector('dialog[open]')?.textContent).toContain('Scan QR requires access')
+  await act(async () => finish({ getTracks: () => [{ stop }] } as unknown as MediaStream))
+  expect(stop).toHaveBeenCalledOnce()
+  expect(container.querySelector('video')).toBeNull()
+})
+
+test('leaving while permission is pending cannot redirect a reentered scanner', async () => {
+  let reject: (reason: Error) => void = () => {}
+  vi.mocked(navigator.mediaDevices.getUserMedia).mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail }))
+  const { default: HomeScreen } = await import('../src/features/home/HomeScreen')
+  await act(async () => root.render(createElement(HomeScreen)))
+  await click('Scan QR'); await click('Close scanner and return to Home'); await click('Scan QR')
+  await act(async () => reject(new DOMException('Late denial', 'NotAllowedError')))
+  expect(container.querySelector('video')).toBeTruthy()
+  expect(container.querySelector('nav[aria-label="Main navigation"]')).toBeNull()
+  expect(container.querySelector('dialog[open]')).toBeNull()
+})
+
+
+test('an unlinked wallet cannot interrupt a pending camera permission decision', async () => {
+  const { stubStore } = await import('../src/contract/stubs/stubs')
+  const record = stubStore.get('ui-user')!
+  record.walletLinked = false
+  await unlinkHouseholdWallet()
+  let reject: (reason: Error) => void = () => {}
+  vi.mocked(navigator.mediaDevices.getUserMedia).mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail }))
+  const { default: HomeScreen } = await import('../src/features/home/HomeScreen')
+  await act(async () => root.render(createElement(HomeScreen)))
+  await click('Scan QR')
+  expect(container.querySelector('video')).toBeTruthy()
+  expect(container.querySelector('.qr-link-screen')).toBeNull()
+  await act(async () => reject(new DOMException('Denied', 'NotAllowedError')))
+  expect(container.querySelector('nav[aria-label="Main navigation"]')).toBeTruthy()
+  expect(container.querySelector('dialog[open]')?.textContent).toContain('Scan QR requires access')
+})
+
+
+test('checkout shows voucher counts, downward selectors and only one payable total', async () => {
+  const voucher = { rewardId: 'r_hew_2', title: '$2 HawkeryEatWhere Voucher', faceValueCents: 200, expiresAt: Date.now() + 60000, status: 'available' }
+  voucherMocks.load.mockResolvedValue([{ ...voucher, voucherId: 'first' }, { ...voucher, voucherId: 'second' }])
+  await renderPay(); await merchant(); await input('purchase-amount', '5')
+  expect(container.querySelector('[aria-label="Select general voucher"]')?.textContent).toContain('You have 2 vouchers available')
+  expect([...container.querySelectorAll('.qr-method-row .qr-method-arrow')].map(arrow => arrow.textContent)).toEqual(['⌄', '⌄'])
+  const footer = container.querySelector('.qr-checkout-footer')!
+  expect(footer.textContent).not.toContain('Total, SGD')
+  expect(footer.textContent).toContain('Remaining to pay, SGD5.00')
+  expect(footer.textContent).toContain('Simulated payment')
+  await click('Select general voucher')
+  expect(container.querySelector('[aria-label="Select general voucher"]')?.getAttribute('aria-expanded')).toBe('true')
+})
+
+test.each(['general', 'supermarket'] as const)('CDC %s generation shows a spinner through authorization and image creation, then counts down server expiry', async category => {
+  vi.useFakeTimers()
+  let authorize: (payment: unknown) => void = () => {}
+  let renderImage: (image: string) => void = () => {}
+  createQr.mockImplementationOnce(() => new Promise(resolve => { authorize = resolve }))
+  generate.mockImplementationOnce(() => new Promise(resolve => { renderImage = resolve }))
+  await act(async () => root.render(createElement(GenerateCdcQr, { wallet, onBack: vi.fn() })))
+  if (category === 'supermarket') await click('Supermarket CDC')
+  await input('qr-display-amount', '5'); await click('Generate QR')
+  const button = [...container.querySelectorAll('button')].find(item => item.textContent === 'Generating QR code…')!
+  expect(button.disabled).toBe(true)
+  expect(button.getAttribute('aria-busy')).toBe('true')
+  expect(button.querySelector('.qr-link-spinner')).toBeTruthy()
+  await act(async () => authorize({ token: 'a'.repeat(64), amountCents: 500, category, status: 'pending', expiresAt: Date.now() + 45000 }))
+  expect(button.querySelector('.qr-link-spinner')).toBeTruthy()
+  await act(async () => renderImage('data:image/png;base64,generated'))
+  expect(button.querySelector('.qr-link-spinner')).toBeNull()
+  expect(button.getAttribute('aria-busy')).toBe('false')
+  expect(container.querySelector('.qr-generate-code small')?.textContent).toBe('Expires in 45 seconds. Redeem once.')
+  await act(async () => { vi.advanceTimersByTime(5000) })
+  expect(container.querySelector('.qr-generate-code small')?.textContent).toBe('Expires in 40 seconds. Redeem once.')
+  await act(async () => { vi.advanceTimersByTime(40000) })
+  expect(container.querySelector('.qr-generate-code')).toBeNull()
+  expect(container.textContent).toContain('This QR code has expired.')
+})
+
+test('CDC generation failure removes the spinner and allows retry', async () => {
+  createQr.mockRejectedValueOnce(new Error('CDC service unavailable'))
+  await act(async () => root.render(createElement(GenerateCdcQr, { wallet, onBack: vi.fn() })))
+  await input('qr-display-amount', '5'); await click('Generate QR')
+  expect(container.querySelector('.qr-link-spinner')).toBeNull()
+  expect(container.querySelector('.qr-payment-progress')?.textContent).toContain('CDC service unavailable')
+  await click('Back to QR')
+  const button = [...container.querySelectorAll('button')].find(item => item.textContent === 'Generate QR')!
+  expect(button.disabled).toBe(false)
+  await click('Generate QR')
+  expect(container.querySelector('.qr-generate-code')).toBeTruthy()
+})
+
+test('CDC scan waits for confirmation and server rejection shows the shared failure animation', async () => {
+  await act(async () => root.render(createElement(GenerateCdcQr, { wallet, onBack: vi.fn() })))
+  await input('qr-display-amount', '5'); await click('Generate QR')
+  const notify = watchQr.mock.calls.at(-1)![1]
+  await act(async () => notify({ token: 'a'.repeat(64), amountCents: 500, category: 'general', expiresAt: Date.now() + 60000, status: 'scanned' }))
+  expect(container.querySelector('img')).toBeNull()
+  expect(container.querySelector('.qr-payment-progress h2')?.textContent).toBe('Processing payment')
+  expect(container.textContent).toContain('Waiting for the merchant to confirm')
+  expect(watchQr).toHaveBeenCalledTimes(1)
+  await act(async () => notify({ token: 'a'.repeat(64), status: 'failed' }))
+  expect(container.querySelector('.qr-payment-progress h2')?.textContent).toBe('Payment not completed')
+  await click('Back to QR')
+  expect(container.querySelector<HTMLInputElement>('#qr-display-amount')?.value).toBe('5')
+  expect(commit).not.toHaveBeenCalled()
+})
+
+test('CDC connection loss does not claim a failed charge and a later confirmed commit still shows success', async () => {
+  const paid = vi.fn()
+  await act(async () => root.render(createElement(GenerateCdcQr, { wallet, onBack: vi.fn(), onPaid: paid })))
+  await input('qr-display-amount', '5'); await click('Generate QR')
+  const notify = watchQr.mock.calls.at(-1)![1]
+  const error = watchQr.mock.calls.at(-1)![2]
+  await act(async () => error())
+  expect(container.querySelector('.qr-payment-progress h2')?.textContent).toBe('Payment status unavailable')
+  expect(container.textContent).toContain('Check your wallet or receipts')
+  expect(paid).not.toHaveBeenCalled()
+  await act(async () => notify({ token: 'a'.repeat(64), status: 'redeemed', transactionId: 'confirmed' }))
+  expect(container.querySelector('.qr-payment-progress h2')?.textContent).toBe('Payment successful')
+  await act(async () => error())
+  expect(container.querySelector('.qr-payment-progress h2')?.textContent).toBe('Payment successful')
+  expect(paid).toHaveBeenCalledOnce()
 })

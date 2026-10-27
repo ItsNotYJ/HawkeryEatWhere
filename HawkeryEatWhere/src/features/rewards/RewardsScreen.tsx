@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
   BADGES,
   CATALOGUE,
   CATEGORIES,
+  TIERS,
   tierFor,
   type Reward,
   type VoucherStatus,
+  type WalletVoucher,
 } from './rewardsData'
 import {
   getModel,
@@ -16,6 +18,10 @@ import {
   subscribe,
   type RedeemOutcome,
 } from './rewardsStore'
+import VoucherDetails from './VoucherDetails'
+import VoucherArtwork from './VoucherArtwork'
+import TierIcon from './TierIcon'
+import PointsHistory from './PointsHistory'
 import './rewards.css'
 
 // Rewards feature screen. Three sections map to the reward use cases.
@@ -36,21 +42,24 @@ type RedeemFailReason = Exclude<(RedeemOutcome & { ok: false })['reason'], 'gues
 
 const REDEEM_MESSAGES: Record<RedeemFailReason, string> = {
   conflict: 'You do not have enough Hawker Points for this reward.',
-  validation: 'This reward could not be redeemed. Please try again.',
+  validation: 'This voucher is unavailable from the rewards service. Please try again later.',
   unauthenticated: 'Please sign in to redeem rewards.',
   internal: 'The rewards service is unavailable right now. Please try again later.',
   missing_request_id: 'This reward could not be redeemed. Please try again.',
 }
 
-function RewardsScreen() {
+function RewardsScreen({ initialSection = 'Vouchers', initialRewardId }: { initialSection?: Section; initialRewardId?: string }) {
   const model = useSyncExternalStore(subscribe, getModel)
-  const [section, setSection] = useState<Section>('Vouchers')
+  const [section, setSection] = useState<Section>(initialSection)
+  const [tiersOpen, setTiersOpen] = useState(false)
+  const [entryRewardId, setEntryRewardId] = useState(initialRewardId)
 
   const tier = tierFor(model.pointsEarnedYear)
   useEffect(observeRewards, [])
 
   return (
     <div className="rewards">
+      {tiersOpen && <MembershipTiers onClose={() => setTiersOpen(false)} />}
       {/* Points balance banner, shown on every section (UC-27 summary). */}
       <header className="rewards-banner">
         <div>
@@ -60,7 +69,7 @@ function RewardsScreen() {
             <span className="rewards-banner-unit"> pts</span>
           </p>
         </div>
-        <div className="rewards-medal" aria-label={`${tier.current.name} membership`}><span aria-hidden="true">✦</span><strong>{tier.current.name}</strong></div>
+        <button type="button" className="rewards-medal" aria-label="View membership tiers" aria-haspopup="dialog" aria-expanded={tiersOpen} onClick={() => setTiersOpen(true)}>{model.mode === 'live' ? <><TierIcon tier={tier.current.name} /><strong>{tier.current.name}</strong></> : <strong>Membership unavailable</strong>}</button>
         <div className="banner-progress">
           <p>Points earned this year: {formatPoints(model.pointsEarnedYear)}</p>
           <progress aria-label="Progress to next membership tier" max={100} value={tier.fraction * 100} />
@@ -79,7 +88,7 @@ function RewardsScreen() {
         </div>
       )}
 
-<p className="rewards-expiry">Spendable points expire on 31 December each year.</p>
+<p className="rewards-expiry">Points expire on 31 December each year. Tap on Membership Icon to view other tiers.</p>
 
       {/* Section tabs. */}
       <nav className="rewards-tabs" aria-label="Rewards sections">
@@ -97,7 +106,7 @@ function RewardsScreen() {
       </nav>
 
       <div className="rewards-body">
-        {section === 'Vouchers' && <BrowseRewards />}
+        {section === 'Vouchers' && <BrowseRewards initialRewardId={entryRewardId} onEntryClosed={() => setEntryRewardId(undefined)} />}
         {section === 'Wallet' && <WalletView />}
         {section === 'Points' && <PointsView />}
       </div>
@@ -107,13 +116,13 @@ function RewardsScreen() {
 
 // Browse Rewards (UC-32), with the detail and redeem sheet (UC-26, UC-33).
 
-function BrowseRewards() {
+function BrowseRewards({ initialRewardId, onEntryClosed }: { initialRewardId?: string; onEntryClosed: () => void }) {
   const model = useSyncExternalStore(subscribe, getModel)
-  const [filter, setFilter] = useState<(typeof CATEGORIES)[number]>('All')
-  const [selected, setSelected] = useState<Reward | null>(null)
+  const [filter, setFilter] = useState<(typeof CATEGORIES)[number]>('Supermarket')
+  const [selected, setSelected] = useState<Reward | null>(() => CATALOGUE.find(reward => reward.id === initialRewardId) ?? null)
 
   const rewards = useMemo(
-    () => (filter === 'All' ? CATALOGUE : CATALOGUE.filter((r) => r.category === filter)),
+    () => CATALOGUE.filter((r) => r.category === filter),
     [filter],
   )
 
@@ -144,8 +153,8 @@ function BrowseRewards() {
             const redeemable = reward.available && affordable && model.mode === 'live'
             return (
               <li key={reward.id}>
-                <button type="button" className="reward-card" onClick={() => setSelected(reward)}>
-                  <span className="reward-art" aria-hidden="true">{reward.category === 'Drinks' ? '☕' : reward.category === 'Food' ? '🍜' : '🎟️'}</span><span className="reward-card-main">
+                <button type="button" className={`reward-card${reward.brand ? ' reward-card--supermarket' : ''}`} onClick={() => setSelected(reward)}>
+                  <VoucherArtwork rewardId={reward.id} /><span className="reward-card-main">
                     <span className="reward-card-title">{reward.title}</span>
                     <span className="reward-card-desc">{reward.description}</span>
                     <span className="reward-card-cost">{formatPoints(reward.costPoints)} pts</span>
@@ -166,7 +175,7 @@ function BrowseRewards() {
         </ul>
       )}
 
-      {selected && <RewardSheet reward={selected} onClose={() => setSelected(null)} />}
+      {selected && <RewardSheet reward={selected} onClose={() => { setSelected(null); onEntryClosed() }} />}
     </section>
   )
 }
@@ -176,29 +185,41 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
   const model = useSyncExternalStore(subscribe, getModel)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<RedeemOutcome | null>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null
+    const element = dialog.current
+    element?.showModal()
+    return () => { element?.close(); previous?.focus() }
+  }, [])
 
   const affordable = model.pointsBalance >= reward.costPoints
   const canRedeem = reward.available && affordable && model.mode === 'live' && !busy
 
   async function onRedeem() {
     setBusy(true)
-    const outcome = await redeemReward(reward)
-    setResult(outcome)
-    setBusy(false)
+    setResult(null)
+    try { setResult(await redeemReward(reward)) }
+    catch { setResult({ ok: false, reason: 'internal' }) }
+    finally { setBusy(false) }
   }
 
   // Rendered through a portal to document.body, so the sheet escapes the animated
   // page wrapper stacking context and overlays the bottom navbar instead of sitting under it.
   return createPortal(
-    <div className="rewards-sheet-backdrop" role="presentation" onClick={onClose}>
-      <div
+      <dialog
+        ref={dialog}
         className="rewards-sheet"
-        role="dialog"
         aria-modal="true"
         aria-labelledby="reward-sheet-title"
-        onClick={(e) => e.stopPropagation()}
+        onCancel={event => { event.preventDefault(); if (!busy) onClose() }}
+        onClick={event => {
+          if (event.target !== event.currentTarget || busy) return
+          const box = event.currentTarget.getBoundingClientRect()
+          if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) onClose()
+        }}
       >
-        <button type="button" className="rewards-sheet-close" aria-label="Close" onClick={onClose}>
+        <button type="button" className="rewards-sheet-close" aria-label="Close" disabled={busy} onClick={onClose}>
           ✕
         </button>
 
@@ -216,7 +237,7 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
           </div>
         ) : (
           <>
-            <div className="detail-ticket" aria-hidden="true">🎟️</div><p className="detail-label">Your next little treat</p><h2 id="reward-sheet-title">{reward.title}</h2>
+            <VoucherArtwork rewardId={reward.id} /><p className="detail-label">Your next little treat</p><h2 id="reward-sheet-title">{reward.title}</h2>
             <p className="rewards-sheet-desc">{reward.description}</p>
 
             <dl className="rewards-sheet-meta">
@@ -243,7 +264,7 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
             </dl>
 
             {/* Eligibility result (UC-26 steps 4-5). */}
-            <p
+            {!busy && !result && <p
               className={`rewards-eligibility rewards-eligibility--${
                 canRedeem ? 'ok' : 'blocked'
               }`}
@@ -253,9 +274,9 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
                 : model.mode !== 'live'
                   ? 'Sign in to redeem this reward.'
                   : affordable
-                    ? 'You are eligible to redeem this reward.'
+                    ? 'You have enough Hawker Points for this reward.'
                     : `You need ${formatPoints(reward.costPoints - model.pointsBalance)} more points.`}
-            </p>
+            </p>}
 
             {result && !result.ok && result.reason !== 'guest' && (
               <p className="rewards-error" role="alert">
@@ -267,14 +288,15 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
               type="button"
               className="rewards-primary"
               disabled={busy}
+              aria-busy={busy}
               onClick={onRedeem}
             >
+              {busy && <span className="rewards-button-spinner" aria-hidden="true" />}
               {busy ? 'Redeeming…' : `Redeem for ${formatPoints(reward.costPoints)} pts`}
             </button>}
           </>
         )}
-      </div>
-    </div>,
+      </dialog>,
     document.body,
   )
 }
@@ -284,6 +306,7 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
 const WALLET_FILTERS: readonly ('all' | VoucherStatus)[] = ['all', 'available', 'used', 'expired']
 
 function WalletView() {
+  const [selected, setSelected] = useState<WalletVoucher | null>(null)
   const model = useSyncExternalStore(subscribe, getModel)
   const [status, setStatus] = useState<(typeof WALLET_FILTERS)[number]>('all')
 
@@ -294,6 +317,7 @@ function WalletView() {
 
   return (
     <section aria-label="Reward wallet">
+      {selected && <VoucherDetails key={selected.voucherId} voucher={selected} onClose={() => setSelected(null)} onUsed={() => void retryRewards()} />}
       <div className="rewards-filters" role="tablist" aria-label="Filter vouchers by status">
         {WALLET_FILTERS.map((f) => (
           <button
@@ -309,7 +333,7 @@ function WalletView() {
         ))}
       </div>
 
-      {vouchers.length === 0 ? (
+      {model.mode !== 'live' ? <p className="rewards-empty" role="status">{model.mode === 'loading' ? 'Loading your vouchers…' : 'Your vouchers are unavailable. Please retry above.'}</p> : vouchers.length === 0 ? (
         <p className="rewards-empty">
           {model.vouchers.length === 0
             ? 'Your reward wallet is empty. Redeem a reward to get started.'
@@ -319,8 +343,8 @@ function WalletView() {
         <ul className="rewards-list">
           {vouchers.map((v) => (
             <li key={v.voucherId}>
-              <div className={`voucher-card voucher-card--${v.status}`}>
-                <span className="reward-art" aria-hidden="true">🎟️</span><div className="voucher-card-main">
+              <button type="button" className={`voucher-card voucher-card--${v.status}`} onClick={() => setSelected(v)}>
+                <VoucherArtwork rewardId={v.rewardId} valueCents={v.faceValueCents} compact /><div className="voucher-card-main">
                   <span className="voucher-card-title">{v.title}</span>
                   {v.faceValueCents !== undefined && (
                     <span className="voucher-card-value">
@@ -336,7 +360,7 @@ function WalletView() {
                 <span className={`voucher-status voucher-status--${v.status}`}>
                   {v.status[0].toUpperCase() + v.status.slice(1)}
                 </span>
-              </div>
+              </button>
             </li>
           ))}
         </ul>
@@ -349,32 +373,10 @@ function WalletView() {
 
 function PointsView() {
   const model = useSyncExternalStore(subscribe, getModel)
-  const progress = tierFor(model.pointsEarnedYear)
-  const [allHistory, setAllHistory] = useState(false)
 
   return (
     <section aria-label="Hawker Points, badges and streaks">
-      {/* Tier progress (UC-27). */}
-      <div className="rewards-panel">
-        <div className="tier-head">
-          <span className="tier-current">{progress.current.name}</span>
-          {progress.next && <span className="tier-next">Next: {progress.next.name}</span>}
-        </div>
-        <div
-          className="tier-bar"
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(progress.fraction * 100)}
-        >
-          <span className="tier-bar-fill" style={{ width: `${progress.fraction * 100}%` }} />
-        </div>
-        <p className="tier-hint">
-          {progress.next
-            ? `${formatPoints(progress.pointsToNext)} points to ${progress.next.name}`
-            : 'You have reached the highest tier.'}
-        </p>
-      </div>
+      {/* Tier progress (UC-27) remains in the shared points banner. */}
 
       {/* Dining streak (UC-29). */}
       <div className="rewards-panel streak-panel">
@@ -402,26 +404,40 @@ function PointsView() {
       </ul>
 
       {/* Recent points history. */}
-      <h3 className="rewards-subhead">Points history</h3>
-      {model.history.length === 0 ? (
-        <p className="rewards-empty">No points activity yet.</p>
-      ) : (
-        <ul className="history-list">
-          {(allHistory ? model.history : model.history.slice(0, 5)).map((h) => (
-            <li key={h.id} className="history-row">
-              <span className="history-reason">{h.reason}</span>
-              <span className="history-date">{formatDate(h.at)}</span>
-              <span className={`history-delta${h.delta < 0 ? ' is-spent' : ' is-earned'}`}>
-                {h.delta < 0 ? '' : '+'}
-                {formatPoints(h.delta)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {model.history.length > 5 && <button className="rewards-retry" onClick={() => setAllHistory(!allHistory)}>{allHistory ? 'Show recent history' : 'View all history'}</button>}
+      {model.mode === 'live' ? <PointsHistory history={model.history} vouchers={model.vouchers} /> : <p role="status">{model.mode === 'loading' ? 'Loading points activity…' : 'Points activity is unavailable.'}</p>}
     </section>
   )
 }
 
 export default RewardsScreen
+
+function MembershipTiers({ onClose }: { onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const gesture = useRef<{ id: number; y: number } | null>(null)
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null
+    const element = dialog.current
+    element?.showModal()
+    return () => { element?.close(); previous?.focus() }
+  }, [])
+  return createPortal(<dialog ref={dialog} className="membership-tiers-banner" aria-labelledby="membership-tiers-title"
+    onCancel={event => { event.preventDefault(); onClose() }}
+    onPointerDown={event => {
+      if (event.button !== 0 || (event.target as HTMLElement).closest('button')) return
+      gesture.current = { id: event.pointerId, y: event.clientY }
+      event.currentTarget.setPointerCapture(event.pointerId)
+    }}
+    onPointerUp={event => {
+      if (gesture.current?.id !== event.pointerId) return
+      const upward = gesture.current.y - event.clientY
+      gesture.current = null
+      event.currentTarget.releasePointerCapture(event.pointerId)
+      if (upward >= 40) onClose()
+    }}
+    onPointerCancel={() => { gesture.current = null }} onLostPointerCapture={() => { gesture.current = null }}>
+    <header><h2 id="membership-tiers-title">Your membership tiers</h2><button type="button" aria-label="Close membership tiers" onClick={onClose}>×</button></header>
+    <p>Based on Hawker Points earned this year.</p>
+    <ul>{TIERS.map(tier => <li key={tier.name}><TierIcon tier={tier.name} /><strong>{tier.name}</strong><span>{formatPoints(tier.min)} points</span></li>)}</ul>
+    <p className="membership-tiers-hint">Swipe up to close</p>
+  </dialog>, document.body)
+}

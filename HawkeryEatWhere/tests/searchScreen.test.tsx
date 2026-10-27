@@ -10,6 +10,7 @@ import SearchScreen from '../src/features/search/SearchScreen'
 import { resetDeviceLocationSession } from '../src/features/search/locationSession'
 import { resetSearchPreferences } from '../src/features/search/searchPreferences'
 import type { CentreMapProps } from '../src/features/search/CentreMap'
+import { closeCentreDetails } from '../src/features/search/centreDetails/openCentreDetails'
 
 vi.mock('../src/features/search/CentreMap', () => ({
   default: ({ centres, origin, deviceLocation, selectedCentreId }: CentreMapProps) => (
@@ -40,6 +41,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  closeCentreDetails()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
   resetDeviceLocationSession()
@@ -60,6 +62,29 @@ async function findRow(name: string): Promise<HTMLElement> {
     return row
   })
 }
+
+test('a home search opens matching results with its query intact', async () => {
+  render(<SearchScreen initialQuery="Maxwell" />)
+  expect((screen.getByLabelText('Search centres') as HTMLInputElement).value).toBe('Maxwell')
+  expect(await findRow('Maxwell Food Centre')).toBeTruthy()
+  expect(screen.queryByText('Chinatown Complex Market')).toBeNull()
+})
+
+test('a favourite card entry opens details once data resolves and stays closed after dismissal', async () => {
+  render(<SearchScreen initialSaved initialCentreId="nea_2" />)
+  const dialog = await screen.findByRole('dialog', { name: 'Centre details' })
+  expect(within(dialog).getByRole('heading', { name: 'Maxwell Food Centre' })).toBeTruthy()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Back to results' }))
+  expect(screen.queryByRole('dialog', { name: 'Centre details' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Advanced Search' }))
+  expect(screen.queryByRole('dialog', { name: 'Centre details' })).toBeNull()
+})
+
+test('the favourites shortcut opens the saved centres panel', async () => {
+  render(<SearchScreen initialSaved />)
+  expect(await screen.findByRole('heading', { name: 'Favourite Locations' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Favourite Locations' }).getAttribute('aria-expanded')).toBe('true')
+})
 
 test('lists the centres within the radius and keeps the map in step', async () => {
   render(<SearchScreen />)
@@ -261,10 +286,10 @@ test('opening centre details closes the nearby list', async () => {
 
 test('the saved centres strip reports an empty set', async () => {
   render(<SearchScreen />)
-  fireEvent.click(screen.getByRole('button', { name: 'Favourite Centres' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Favourite Locations' }))
 
-  expect(await screen.findByText('No centres saved yet.')).toBeTruthy()
-  expect(screen.getByRole('heading', { name: 'Favourite Centres' })).toBeTruthy()
+  expect(await screen.findByText('No locations saved yet.')).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Favourite Locations' })).toBeTruthy()
 })
 
 test('favourite entries show View Details while retaining operating status', () => {
@@ -345,12 +370,12 @@ test('opening search surfaces closes the previous surface', async () => {
   expect(screen.getByRole('button', { name: 'Advanced Search' }).getAttribute('aria-expanded')).toBe('true')
   expect(screen.queryByRole('list', { name: 'Nearby hawker centres' })).toBeNull()
 
-  fireEvent.click(screen.getByRole('button', { name: 'Favourite Centres' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Favourite Locations' }))
   expect(screen.getByRole('button', { name: 'Advanced Search' }).getAttribute('aria-expanded')).toBe('false')
-  expect(screen.getByRole('button', { name: 'Favourite Centres' }).getAttribute('aria-expanded')).toBe('true')
+  expect(screen.getByRole('button', { name: 'Favourite Locations' }).getAttribute('aria-expanded')).toBe('true')
 
   fireEvent.change(screen.getByLabelText('Search centres'), { target: { value: 'maxwell' } })
-  expect(screen.getByRole('button', { name: 'Favourite Centres' }).getAttribute('aria-expanded')).toBe('false')
+  expect(screen.getByRole('button', { name: 'Favourite Locations' }).getAttribute('aria-expanded')).toBe('false')
   expect(screen.getByRole('listbox')).toBeTruthy()
 
   fireEvent.click(screen.getByRole('button', { name: 'Suggest Centres' }))

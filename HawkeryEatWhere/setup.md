@@ -192,3 +192,97 @@ Deploy commitSimulatedPurchase and redeemCdcQr after building Functions to apply
 Wallet now opens a General tab before its two CDC voucher tabs. It saves the supported default method at users/{uid}/preferences/payment in Firestore and preselects that choice at checkout. The preference uses the configured Firebase project even when purchases use local simulation. No payment credentials are collected.
 
 Deploy the updated Firestore Rules to allow owner reads and supported preference writes. From the frontend root, run npx firebase deploy with the intended project and only firestore rules selected. This feature does not require another Functions deployment. A failed preference read or save leaves manual checkout selection available.
+
+## Home and supermarket rewards
+
+Home shows quick links first, a compact nearby map second, rotating vouchers third and favourite centres last. The header points button opens redemption and its smaller membership crown opens Points. The search form and bottom rewards button were removed. Voucher rotation runs every five seconds, uses an icon control, pauses for interaction and respects reduced motion. MyWallet opens General Wallet and MyVouchers opens the owned reward wallet. Challenges and Trails shortcuts are visibly unavailable until their features exist. Favourites are read for the signed in account and resolve against the current public datasets. The supplied hawker photos are illustrative thumbnails.
+
+The simulated supermarket catalogue offers 5, 10 and 20 SGD vouchers for 500, 1000 and 2000 Hawker Points respectively. General HawkeryEatWhere vouchers offer 2, 5 and 10 SGD for 200, 500 and 1000 points. Both categories use 100 points per dollar. Food and drink offers are retired from the catalogue. New vouchers remain valid for 31 days after redemption. Existing issued voucher records retain their saved values and statuses. Redeploy the redeemReward Function with the frontend because the trusted Function imports this catalogue. No Firestore Rules change is required.
+
+Membership now has four display tiers. Member starts at zero yearly earned points, Silver at 500, Gold at 1500 and Platinum at 3500. The existing thresholds are preserved and Platinum is the highest tier. Redeeming points does not reduce yearly earned progress.
+
+The supplied CDC identifier appears in location details only for a fresh GoWhere CDC listing. A whole NEA hawker centre is not marked as accepting CDC merely because some stalls may accept it. Stale or unavailable acceptance data does not display the identifier.
+
+Generated voucher artwork, supplied brand icons and generation prompts are stored in src/features/rewards/assets. Supplied hawker thumbnails are stored in src/features/home/assets. Use npm test for the frontend checks. If local environment flags select live services, run the tests with VITE_USE_REAL_CENTRE_DATA=false and VITE_USE_REAL_FUNCTIONS=false. The trusted catalogue checks run in tests/rewardsFunctions.test.ts through the Firestore emulator.
+
+
+## Nearby preview and points activity
+
+The 180 pixel Home map reuses OneMap tiles, shared location pins and the golden device marker. It centres on cached or already permitted device location at zoom 15, showing listed hawker centres and supermarkets within 2 km. Location permission is requested only through the location action when permission has not already been granted. A missing location offers Search for manual entry. Failed datasets preserve places loaded from the other source. Tapping the map opens Search and tapping a pin opens that location details in Search.
+
+Points history rows use readable activity titles and open the corresponding owner receipt or issued voucher snapshot. Older purchases are joined against the owner recent transactions for merchant titles. Older redemptions are linked through their voucher document identifiers. Missing source records remain visibly unavailable with receipt retry where applicable. Points activity reads persisted receipts regardless of the payment simulation flag, while preserving owner checks. Issued voucher values and original point costs are preserved. New trusted events also record the source link and resulting balance. Deploy the updated redemption and purchase Functions with the frontend for the new catalogue and event metadata. Existing committed redemption requests replay their stored result even after a price or catalogue change.
+
+
+### Home details and bounded maps
+
+Home favourite cards now open the shared centre details screen in a local dialog. Closing it returns to Home. Saving, removal, source attribution and in-app directions remain available. Directions to a centre confirmed closed still require an explicit continuation. Missing closure dates omit the closure label and schedule section. Published future closures appear on saved cards and in details; records whose current availability cannot be verified say “Recorded upcoming closure” and ask the user to check the latest dates.
+
+The Home map supports dragging, pinch zoom and zoom controls while its results and displayed radius remain fixed at 12 km around the device location. Panning does not fetch a new location or move the radius. Background and pin taps retain their Search entry paths. Search and Home use OneMap’s published Default XYZ map bounds, southwest 1.144/103.535 and northeast 1.494/104.502, with a minimum zoom of 11. The minimum increases when the viewport needs a closer zoom to stay inside that rectangle. Resize recalculates the limit. These are map coverage bounds, not a national boundary polygon. Source: https://www.onemap.gov.sg/docs/maps/index.html.
+
+Merchant points activity shows its persisted receipt without the duplicate activity metadata. Redemption details omit the repeated voucher title and simulation footer; the Rewards screen still identifies all rewards as simulated. Newly redeemed vouchers expire exactly 31 days after issuance. Existing issued vouchers retain their stored expiry. Deploy the frontend and updated redeemReward Function together to apply that validity to trusted redemptions. The membership crown opens a top banner showing Member 0, Silver 500, Gold 1500 and Platinum 3500 yearly earned points. Swipe upward, use Close, or press Escape to dismiss it.
+
+
+### Home polish and redemption deployment diagnosis
+
+Home no longer has a footer disclaimer. Favourite cards show Upcoming Closures followed by the next confirmed future date or date range, or N.A. when none is recorded. A short hint below the cards points users to details for updated closure information. Full details retain source freshness context. The Home details dialog has explicit viewport centring and bounded scrolling. Data source attribution uses the shared circular chevron back control.
+
+The deployed redeemReward source was inspected read only on 26 October 2026. Its source archive was last updated on 22 October 2026 and contains the retired food and generic voucher catalogue. It has no current supermarket or HawkeryEatWhere voucher IDs. The deployed validation therefore rejects these IDs before any points change. The current local Function imports the current twelve reward catalogue entries and passes the complete catalogue redemption checks. The live fix requires deployment of redeemReward only. No rules, account data or existing vouchers need migration.
+
+After explicit deployment approval, run this command from HawkeryEatWhere.
+
+```sh
+npx firebase deploy --only functions:redeemReward --project hawkeryeatwhere-sc2006
+```
+
+The predeploy hook builds the Functions workspace. Deploying this one callable publishes the current reward IDs, the rate of 100 points per dollar and the validity of 31 days. A rejected catalogue entry now reports that the voucher is unavailable from the rewards service. The client describes sufficient points without promising server eligibility. Do not bypass trusted validation or substitute local voucher issuance when a callable rejects a reward.
+
+
+### Favourite locations and annual membership earnings
+
+Home uses Your favourite locations and the Search bookmarks panel uses Favourite Locations. The saved document structure and location IDs remain unchanged. Every Home card has an address row. The NEA adapter prefers the combined published address and falls back to the publisher block, street, building and postal fields when the combined field is empty. For example, Buangkok resolves to 70 Compassvale Bow, SENGKANG GRAND MALL, Singapore 544692. Cards fall back to the published postal code or Address unavailable when an upstream record truly lacks an address. Card content starts at the top so unequal address lengths do not shift thumbnails vertically.
+
+Membership uses the sum of positive points events in the current Singapore calendar year. It counts recorded purchase and bonus credits, including credits whose points were later spent. Redemption and other negative events do not subtract from membership earnings. The yearly total is independent of the spendable balance, the old stored yearly counter and the latest fifty history entries. Current history remains bounded while a separate owner scoped query reads all events for the current year. For example, earning 1000 points, spending 500 and then earning 200 produces 1200 membership points and a spendable balance of 700.
+
+The annual query starts at midnight on 1 January Singapore time and ends before midnight on the following 1 January. It uses the existing point event timestamp index and owner read rules. No Function deployment, schema migration or client points write is needed for this calculation. Existing totals may change because balances and incomplete counters no longer stand in for recorded yearly earnings. Historical credits without a point event cannot be reconstructed safely. The current implementation reads one owner year of events, replace it with a trusted aggregate if annual activity becomes large. Publish the frontend and the discovery endpoint to release these changes together.
+
+Favourite location cards explicitly align their contents to the top and prevent thumbnails from shrinking. Images meet the inner top border and keep the same aspect ratio across the row. Text keeps 12 pixel padding, with spare height below shorter content rather than above the image.
+
+
+## Reward voucher payment setup
+
+General reward vouchers now apply at merchant checkout. Supermarket reward vouchers are redeemed through a three minute QR authorization in Rewards Wallet and confirmed in the admin Supermarket merchant mode. Both flows use trusted Functions and preserve single use. Use VITE_USE_REAL_FUNCTIONS set to true for persisted payment history and wallet integration. The existing admin account and cdcMerchant custom claim are reused.
+
+Build the Functions workspace and deploy commitSimulatedPurchase, redeemCdcQr, createVoucherQr, cancelVoucherQr, inspectVoucherQr and redeemVoucherQr together with the frontend release. No Firestore Rules deployment or existing voucher migration is required. Full behavior, acceptance scenarios and verification commands are documented in src/features/qrpayment/README.md.
+
+
+## Scan QR camera access
+
+Scan QR starts the rear camera on entry and has no Stop camera button or manual merchant input. Denied or unavailable camera access returns to Home with a Camera access required warning. An unanswered request follows the same path after twenty seconds. A later permission result cannot reopen a closed scanner or redirect another visit. Reentering Scan QR attempts camera access again.
+
+CDC wallet linking is opened explicitly from CDC Wallet, including for unlinked users. The legacy VITE_FORCE_CDC_LINK_PROMPT flag no longer opens an invitation over the scanner. Direct Wallet entry remains independent of camera permission. Admin merchant scanners retain their existing controls and manual payload input. This customer flow follows the camera unavailable exception in UC 18 and replaces the optional manual customer fallback at the user request.
+
+
+## Voucher QR deployment
+
+The QR authorization Function is exported as createVoucherQr, not createVoucher. From the HawkeryEatWhere directory, build Functions first. The following commands deploy the complete voucher QR flow, including creation, owner cancellation, merchant preview and merchant confirmation. Run them only when a deployment is intended.
+
+```sh
+npm --prefix functions run build
+npx firebase deploy --project hawkeryeatwhere-sc2006 --only functions:createVoucherQr,functions:cancelVoucherQr,functions:inspectVoucherQr,functions:redeemVoucherQr
+```
+
+Reward claiming now hides eligibility feedback after confirmation and shows a small spinner while the request is pending. Supermarket QR authorization stays inside the original voucher detail banner, including loading, retry, expiry and completion states. Checkout shows available general voucher counts, downward selector arrows and one remaining payable total.
+
+
+## QR transaction state deployment
+
+Deploy the updated frontend and the following Functions together for merchant review notifications and three minute supermarket reward QR expiry. CDC QR expiry remains one minute. The existing owner read Rules cover these status fields, so no Rules update is required.
+
+```sh
+npm --prefix functions run build
+npx firebase deploy --project hawkeryeatwhere-sc2006 --only functions:commitSimulatedPurchase,functions:inspectCdcQr,functions:cancelCdcQr,functions:redeemCdcQr,functions:unlinkHouseholdWallet,functions:createVoucherQr,functions:inspectVoucherQr,functions:cancelVoucherQr,functions:redeemVoucherQr
+```
+
+Payment status screens now use the normal transaction animations and stored receipts. Merchant inspection reports scanned without consuming value. Confirmation supplies success atomically with its receipt. Expired codes and disconnected listeners show an uncertain status and direct users to check records before retrying. In Brave or a content blocker, allow the app Firestore requests if the browser console reports ERR_BLOCKED_BY_CLIENT for Listen Channel. This browser error does not establish that a payment failed.
+
+Receipt points totals also require the updated commitSimulatedPurchase, redeemCdcQr and redeemVoucherQr Functions. They share the purchase commit code and now save pointsBalanceBefore and pointsBalanceAfter atomically with each receipt. Older persisted receipts use the existing purchase point event when available. No Rules or data migration is required. Embedded receipts use the containing banner close button.

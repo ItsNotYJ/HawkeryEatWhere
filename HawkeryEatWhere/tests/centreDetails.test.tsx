@@ -16,6 +16,18 @@ import CentreDetailsScreen, {
 
 afterEach(cleanup)
 
+test('CDC identifier appears only for fresh GoWhere listings and never for a whole hawker centre', () => {
+  const goWhere = { ...source, url: 'https://www.gowhere.gov.sg/cdcvouchers', fetchedAt: new Date().toISOString() }
+  const supermarket: CentreRecord = { ...centre, id: 'gw_store', centreType: 'supermarket', source: goWhere }
+  const view = render(<CentreDetailsScreen {...props({ centre: supermarket })} />)
+  expect(screen.getByAltText('CDC vouchers accepted, listed by GoWhere')).toBeTruthy()
+  view.rerender(<CentreDetailsScreen {...props({ centre: { ...supermarket, source: { ...goWhere, fetchedAt: '2000-01-01T00:00:00Z' } } })} />)
+  expect(screen.queryByAltText('CDC vouchers accepted, listed by GoWhere')).toBeNull()
+  expect(screen.getByText('Current CDC acceptance information is unavailable.')).toBeTruthy()
+  view.rerender(<CentreDetailsScreen {...props({ centre: { ...centre, source: goWhere } })} />)
+  expect(screen.queryByAltText('CDC vouchers accepted, listed by GoWhere')).toBeNull()
+})
+
 const centre: CentreRecord = {
   id: 'nea_1',
   name: 'Amoy Street Food Centre',
@@ -149,11 +161,12 @@ test('the back action returns to the previous screen', () => {
   expect(onBack).toHaveBeenCalledTimes(1)
 })
 
-test('a centre with no closure record states that none is recorded', () => {
+test('a centre with no closure dates omits the closure section and unavailable label', () => {
   render(<CentreDetailsScreen {...props()} />)
 
-  expect(screen.getByText(/No scheduled closure is recorded/)).toBeTruthy()
-  expect(screen.getByText('Open on 2026-10-19', { exact: false })).toBeTruthy()
+  expect(screen.queryByText(/No scheduled closure is recorded/)).toBeNull()
+  expect(screen.queryByText(/Closure data unavailable/)).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Scheduled closures' })).toBeNull()
 })
 
 test('an unconfirmed period is described without inventing the missing date', () => {
@@ -207,4 +220,13 @@ test('missing route coordinates disable directions and retain a copyable address
   expect(onDirections).not.toHaveBeenCalled()
   expect(screen.getByText(centre.address!)).toBeTruthy()
   expect(screen.getByText(/no usable Singapore coordinates/)).toBeTruthy()
+})
+
+test('future closures appear even beyond the closing soon window, with stale records identified', () => {
+  const closure: ClosureRecord = { name: centre.name, address: '', postalCode: null, hasUnconfirmedDates: false, periods: [{ id: 'future', startDate: '2026-11-20', endDate: '2026-11-21', reason: 'cleaning', remarks: null }] }
+  const view = render(<CentreDetailsScreen {...props({ closure })} />)
+  expect(screen.getByText(/Upcoming closure: 20 Nov 2026/)).toBeTruthy()
+  view.rerender(<CentreDetailsScreen {...props({ closure, availability: 'unavailable' })} />)
+  expect(screen.getByText(/Recorded upcoming closure: 20 Nov 2026/).textContent).toContain('check latest dates')
+  expect(screen.queryByText(/Closure data unavailable/)).toBeNull()
 })

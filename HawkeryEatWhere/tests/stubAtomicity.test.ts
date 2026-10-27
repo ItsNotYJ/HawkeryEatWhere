@@ -73,7 +73,7 @@ test('a fully valid commit reflects the change in every affected record', async 
       expect(after.transactions).toHaveLength(1)
       expect(after.receipts).toHaveLength(1)
       expect(after.transactions[0].amountCents).toBe(payload.amountCents)
-      expect(after.receipts[0]).toEqual(after.transactions[0])
+      expect(after.receipts[0]).toEqual({ ...after.transactions[0], pointsBalanceBefore: 0, pointsBalanceAfter: Math.floor(payload.amountCents * 1.5 / 100) })
       // points affected: earned points credited and matching the committed result.
       const expectedPoints = Math.floor(payload.amountCents * 1.5 / 100)
       expect(after.pointsBalance).toBe(expectedPoints)

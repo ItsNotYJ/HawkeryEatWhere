@@ -8,24 +8,9 @@ import type { CentreRecord } from '../../lib/centreData/models'
 import { groupMapLocations } from './logic/mapGroups'
 import { distanceMeters, type Coordinates } from './logic/distance'
 
+import { pinIcon } from './mapPin'
 import { addDeviceLocationMarker } from './deviceLocationMarker'
-import { ATTRIBUTION, MAX_MAP_ZOOM, TILE_URL } from './mapTiles'
-
-const PIN_PATHS = {
-  hawker: '<path d="M4 13h16M5 13a7 7 0 0 0 14 0M8 17h8M9 10c-1-1 1-2 0-3m4 3c-1-1 1-2 0-3m4 3c-1-1 1-2 0-3"/>',
-  budget: '<path d="M4 12h16M5 12a7 7 0 0 0 14 0M8 16h8M8 9l2-4m3 4 2-4"/><circle cx="18" cy="6" r="3"/>',
-  supermarket: '<path d="M3 4h3l2 11h11l2-8H7M9 11h10"/><circle cx="10" cy="19" r="1"/><circle cx="18" cy="19" r="1"/>',
-  merchant: '<path d="M4 10h16l-2-6H6l-2 6zm1 0v10h14V10M9 20v-6h6v6M4 10c0 3 4 3 4 0 0 3 4 3 4 0 0 3 4 3 4 0 0 3 4 3 4 0"/>',
-}
-
-function pinIcon(centre: CentreRecord, selected = false): L.DivIcon {
-  const kind = centre.centreType === 'supermarket' ? 'supermarket' : centre.budgetMeal ? 'budget' : centre.source ? 'merchant' : 'hawker'
-  return L.divIcon({
-    className: `search-centre-marker search-pin-${kind}${selected ? ' is-selected' : ''}`,
-    html: `<span class="search-pin-face"><svg viewBox="0 0 24 24" aria-hidden="true">${PIN_PATHS[kind]}</svg></span>`,
-    iconSize: [44, 44], iconAnchor: [22, 22], popupAnchor: [0, -12],
-  })
-}
+import { constrainOneMapViewport, ATTRIBUTION, MAX_MAP_ZOOM, MIN_MAP_ZOOM, ONEMAP_BOUNDS, TILE_URL } from './mapTiles'
 
 export type CentreMapProps = {
   centres: CentreRecord[]
@@ -50,6 +35,7 @@ function CentreMap({ centres, origin, deviceLocation, selectedCentreId, onDesele
   useEffect(() => { actionRef.current = { onSelect, onOpen, onToggleFavourite, onDirections } })
   const [tilesUnavailable, setTilesUnavailable] = useState(false)
   const [zoom, setZoom] = useState(12)
+  const [minZoom, setMinZoom] = useState(MIN_MAP_ZOOM)
 
   // Create the map once. The view is set by the recentre effect below, so this effect
   // does not depend on the origin and never rebuilds the Leaflet instance.
@@ -57,10 +43,11 @@ function CentreMap({ centres, origin, deviceLocation, selectedCentreId, onDesele
     const container = containerRef.current
     if (!container) return
 
-    const map = L.map(container, { zoomControl: false, minZoom: 11, maxZoom: MAX_MAP_ZOOM })
+    const map = L.map(container, { zoomControl: false, maxBounds: ONEMAP_BOUNDS, maxBoundsViscosity: 1, minZoom: MIN_MAP_ZOOM, maxZoom: MAX_MAP_ZOOM })
+    constrainOneMapViewport(map)
     const tiles = L.tileLayer(
       TILE_URL,
-      { detectRetina: false, minZoom: 11, maxZoom: MAX_MAP_ZOOM, maxNativeZoom: MAX_MAP_ZOOM, attribution: ATTRIBUTION },
+      { detectRetina: false, minZoom: MIN_MAP_ZOOM, maxZoom: MAX_MAP_ZOOM, maxNativeZoom: MAX_MAP_ZOOM, attribution: ATTRIBUTION },
     )
 
     const failedTiles = new Set<string>()
@@ -79,8 +66,8 @@ function CentreMap({ centres, origin, deviceLocation, selectedCentreId, onDesele
     tiles.addTo(map)
     map.invalidateSize()
     mapRef.current = map
-    const updateZoom = () => setZoom(map.getZoom())
-    map.on('zoomend', updateZoom)
+    const updateZoom = () => { setZoom(map.getZoom()); setMinZoom(map.getMinZoom()) }
+    map.on('zoomend resize', updateZoom)
 
     return () => {
       map.remove()
@@ -283,7 +270,7 @@ function CentreMap({ centres, origin, deviceLocation, selectedCentreId, onDesele
         <button type="button" className="search-location-focus search-zoom-button" aria-label="Zoom in" disabled={zoom >= MAX_MAP_ZOOM} onClick={() => mapRef.current?.zoomIn()}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14" /></svg>
         </button>
-        <button type="button" className="search-location-focus search-zoom-button" aria-label="Zoom out" disabled={zoom <= 11} onClick={() => mapRef.current?.zoomOut()}>
+        <button type="button" className="search-location-focus search-zoom-button" aria-label="Zoom out" disabled={zoom <= minZoom} onClick={() => mapRef.current?.zoomOut()}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
         </button>
       <button

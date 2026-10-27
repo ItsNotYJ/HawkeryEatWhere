@@ -4,7 +4,7 @@ export type CdcQrPayment = {
   amountCents: number
   category: CdcCategory
   expiresAt: number
-  status: 'pending' | 'redeemed' | 'cancelled'
+  status: 'pending' | 'scanned' | 'redeemed' | 'cancelled' | 'failed'
   transactionId?: string
 }
 export type CdcQrPreview = { amountCents: number; category: CdcCategory; merchantName: string }

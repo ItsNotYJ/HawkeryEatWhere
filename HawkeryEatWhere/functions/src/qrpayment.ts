@@ -2,6 +2,7 @@ import { getApps, initializeApp } from 'firebase-admin/app'
 import { getFirestore, Timestamp, type Transaction } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import type { CommitInput, OperationError, OperationResult, PurchasePayload, PurchaseResult } from '../../src/contract/featureInterfaces'
+import { CATALOGUE, type RewardCategory } from '../../src/features/rewards/rewardsData'
 import { merchantSeed } from '../../src/features/qrpayment/merchantSeed'
 import { POINTS_PER_SGD, TRANSACTION_LIMIT_CENTS, validateAllocation } from '../../src/features/qrpayment/money'
 if (!getApps().length) initializeApp()
@@ -14,8 +15,8 @@ export type PurchaseProgressHook = (transaction: Transaction, uid: string, paylo
 // ponytail, progress rules belong to trails and rewards. Their hook must read first and apply writes in this transaction at merge.
 const noProgress: PurchaseProgressHook = async () => ({ apply: () => {} })
 
-/** Commits an authenticated simulated purchase atomically. Invalid inputs and failed writes return typed errors. Purchases are capped internally and points use the shared earning rate. */
-export async function commitPurchase(uid: string | undefined, input: CommitInput<PurchasePayload>, progressHook: PurchaseProgressHook = noProgress): Promise<OperationResult<PurchaseResult>> {
+/** Commits an authenticated simulated purchase atomically. Invalid inputs and failed writes return typed errors. Purchases are capped internally and points use the shared earning rate. The trusted voucher category defaults to General and only the authorized supermarket QR path supplies Supermarket. */
+export async function commitPurchase(uid: string | undefined, input: CommitInput<PurchasePayload>, progressHook: PurchaseProgressHook = noProgress, voucherCategory: RewardCategory = 'General'): Promise<OperationResult<PurchaseResult>> {
   if (!uid) return error('unauthenticated')
   if (!input || typeof input.requestId !== 'string' || !input.requestId.trim()) return error('missing_request_id')
   if (input.requestId.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(input.requestId)) return error('validation')
@@ -44,7 +45,7 @@ export async function commitPurchase(uid: string | undefined, input: CommitInput
       if (generalCents + supermarketCents > 0 && wallet?.linked === false) return error<PurchaseResult>('conflict')
       if (!Number.isSafeInteger(general) || !Number.isSafeInteger(supermarket) || general < generalCents || supermarket < supermarketCents || (generalCents > 0 && (!wallet?.generalExpiry || wallet.generalExpiry.toMillis() <= now.toMillis())) || (supermarketCents > 0 && (!wallet?.supermarketExpiry || wallet.supermarketExpiry.toMillis() <= now.toMillis()))) return error<PurchaseResult>('conflict')
       const voucher = voucherSnapshot?.data()
-      if (voucherRef && (!voucher || voucher.used || voucher.valueCents !== voucherCents || (voucher.expiry && voucher.expiry.toMillis() <= now.toMillis()))) return error<PurchaseResult>('conflict')
+      if (voucherRef && (!voucher || voucher.used || !Number.isSafeInteger(voucher.valueCents) || voucher.valueCents <= 0 || voucherCents !== Math.min(voucher.valueCents, p.amountCents) || !CATALOGUE.some(reward => reward.id === voucher.rewardId && reward.category === voucherCategory) || (voucherCategory === 'Supermarket' && !merchant.isSupermarket) || (!voucher.expiry || voucher.expiry.toMillis() <= now.toMillis()))) return error<PurchaseResult>('conflict')
       const progress = await progressHook(transaction, uid, p, transactionRef.id)
       const pointsEarned = Math.floor(p.amountCents * POINTS_PER_SGD / 100)
       const pointsBalance = pointsSnapshot.data()?.pointsBalance ?? 0
@@ -55,9 +56,9 @@ export async function commitPurchase(uid: string | undefined, input: CommitInput
         transaction.set(owner.collection('walletEvents').doc(transactionRef.id), { kind: 'deduction', generalDeltaCents: -generalCents, supermarketDeltaCents: -supermarketCents, reason: transactionRef.id, at: now })
       }
       transaction.set(transactionRef, record)
-      transaction.set(owner.collection('receipts').doc(transactionRef.id), { ...record, cdcAppliedCents: generalCents + supermarketCents, voucherAppliedCents: voucherCents })
+      transaction.set(owner.collection('receipts').doc(transactionRef.id), { ...record, cdcAppliedCents: generalCents + supermarketCents, voucherAppliedCents: voucherCents, pointsBalanceBefore: pointsBalance, pointsBalanceAfter: pointsBalance + pointsEarned })
       transaction.set(pointsRef, { pointsBalance: pointsBalance + pointsEarned, simulated: true }, { merge: true })
-      transaction.set(owner.collection('pointEvents').doc(transactionRef.id), { points: pointsEarned, reason: transactionRef.id, at: now, simulated: true })
+      transaction.set(owner.collection('pointEvents').doc(transactionRef.id), { points: pointsEarned, reason: `Purchase at ${merchant.name}`, source: { kind: 'purchase', id: transactionRef.id }, balanceAfter: pointsBalance + pointsEarned, at: now, simulated: true })
       if (voucherRef) transaction.update(voucherRef, { used: true, usedAt: now, transactionId: transactionRef.id })
       progress.apply()
       const result: PurchaseResult = { transactionId: transactionRef.id, pointsEarned, walletBalanceCents: general + supermarket - generalCents - supermarketCents, ...(p.voucherId ? { voucherId: p.voucherId } : {}), ...(progress.progressId ? { progressId: progress.progressId } : {}) }
@@ -68,7 +69,7 @@ export async function commitPurchase(uid: string | undefined, input: CommitInput
 }
 
 export const commitSimulatedPurchase = onCall<CommitInput<PurchasePayload>>(request => {
-  if (typeof request.data?.requestId === 'string' && request.data.requestId.startsWith('cdcqr_')) return error('validation')
+  if (typeof request.data?.requestId === 'string' && (request.data.requestId.startsWith('cdcqr_') || request.data.requestId.startsWith('voucherqr_'))) return error('validation')
   return commitPurchase(request.auth?.uid, request.data)
 })
 
@@ -106,7 +107,7 @@ export const unlinkHouseholdWallet = onCall(async request => {
       const activeQrRef = db.doc(`users/${uid}/cdcQrPayments/active`)
       const activeQr = await transaction.get(activeQrRef)
       if (existing.exists) transaction.update(walletRef, { linked: false })
-      if (activeQr.data()?.status === 'pending') transaction.update(activeQrRef, { status: 'cancelled' })
+      if (['pending', 'scanned'].includes(activeQr.data()?.status)) transaction.update(activeQrRef, { status: 'cancelled' })
     })
     return { ok: true, result: null }
   } catch { return error('internal') }

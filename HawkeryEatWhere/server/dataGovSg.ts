@@ -136,7 +136,9 @@ function centre(value: unknown): CentreRecord {
     throw new DataGovSgError('invalid_data')
   }
 
-  const address = text(properties.ADDRESS_MYENV)
+  const street = [note(properties.ADDRESSBLOCKHOUSENUMBER), note(properties.ADDRESSSTREETNAME)].filter(Boolean).join(' ')
+  const postal = postalCode(properties.ADDRESSPOSTALCODE)
+  const address = note(properties.ADDRESS_MYENV) ?? ([street, note(properties.ADDRESSBUILDINGNAME), postal ? `Singapore ${postal}` : null].filter(Boolean).join(', ') || null)
   const photo = text(properties.PHOTOURL)
   let photoUrl: string | null = null
 

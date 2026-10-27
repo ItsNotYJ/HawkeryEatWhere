@@ -27,7 +27,7 @@ export async function hasMerchantAccess(): Promise<boolean> {
 export function createCdcQr(amountCents: number, category: CdcCategory): Promise<CdcQrPayment> {
   return call('createCdcQr', { amountCents, category })
 }
-/** Cancels the owner pending token. Completion already committed by a merchant is preserved. Network errors propagate. */
+/** Cancels the owner pending or scanned token. Completion already committed by a merchant is preserved. Network errors propagate. */
 export function cancelCdcQr(token: string): Promise<null> { return call('cancelCdcQr', { token }) }
 /** Watches server confirmed owner authorization updates. Cached older codes are ignored, errors require reconnection before showing a code again. */
 export function watchCdcQr(uid: string, onPayment: (payment: CdcQrPayment) => void, onError: () => void): () => void {
@@ -38,7 +38,7 @@ export function watchCdcQr(uid: string, onPayment: (payment: CdcQrPayment) => vo
     if (!snapshot.metadata.fromCache && snapshot.exists()) onPayment(snapshot.data() as CdcQrPayment)
   }, onError)
 }
-/** Retrieves a merchant preview without exposing customer account data. Throws for invalid or expired tokens and unauthorized accounts. */
+/** Marks the authorization as scanned and retrieves a merchant preview without exposing customer account data. Throws for invalid or expired tokens and unauthorized accounts. */
 export function inspectCdcQr(token: string): Promise<CdcQrPreview> { return call('inspectCdcQr', { token }) }
 /** Confirms a merchant redemption with a stable server request identity. Retry returns the prior result without charging twice. */
 export async function redeemCdcQr(token: string): Promise<PurchaseResult> {

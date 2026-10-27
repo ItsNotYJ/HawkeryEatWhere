@@ -15,7 +15,7 @@ const tokenRef = (value: unknown) => {
 }
 
 /** Checks a trusted claim and the current Auth account. A matching client supplied email never grants merchant access. */
-async function requireMerchant(request: CallableRequest) {
+export async function requireMerchant(request: CallableRequest) {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in to continue.')
   const user = await getAuth().getUser(request.auth.uid)
   if (user.disabled || user.email !== 'admin@email.com' || user.customClaims?.cdcMerchant !== true || request.auth.token.cdcMerchant !== true) {
@@ -54,20 +54,24 @@ export const cancelCdcQr = onCall(async request => {
   tokenRef(request.data?.token)
   await db.runTransaction(async transaction => {
     const payment = (await transaction.get(ref)).data()
-    if (payment && payment.token === request.data.token && payment.status === 'pending') transaction.update(ref, { status: 'cancelled' })
+    if (payment && payment.token === request.data.token && ['pending', 'scanned'].includes(payment.status)) transaction.update(ref, { status: 'cancelled' })
   })
   return null
 })
 
-/** Reveals only the authorized amount and simulated merchant to the main admin. Expired and replaced codes are rejected. */
+/** Marks the authorization as scanned and reveals only its amount and simulated merchant to the main admin. Expired and replaced codes are rejected. */
 export const inspectCdcQr = onCall(async request => {
   await requireMerchant(request)
   const payment = (await tokenRef(request.data?.token).get()).data()
   if (!payment) throw new HttpsError('not-found', 'QR code is unavailable.')
-  const active = (await activeRef(payment.uid).get()).data()
-  if (!active || active.token !== request.data.token || active.status !== 'pending' || payment.expiresAt <= Date.now()) {
-    throw new HttpsError('failed-precondition', 'QR code has expired, changed or already been redeemed.')
-  }
+  await db.runTransaction(async transaction => {
+    const ref = activeRef(payment.uid)
+    const active = (await transaction.get(ref)).data()
+    if (!active || active.token !== request.data.token || !['pending', 'scanned'].includes(active.status) || payment.expiresAt <= Date.now()) {
+      throw new HttpsError('failed-precondition', 'QR code has expired, changed or already been redeemed.')
+    }
+    transaction.update(ref, { status: 'scanned' })
+  })
   // The prototype uses the existing simulated catalogue instead of merchant onboarding.
   const merchant = merchantSeed.find(m => m.id === (payment.category === 'supermarket' ? 'm1' : 'm2'))!
   return { amountCents: payment.amountCents, category: payment.category as CdcCategory, merchantName: merchant.name }
@@ -80,7 +84,7 @@ export const redeemCdcQr = onCall(async request => {
   const payment = (await ref.get()).data()
   if (!payment) throw new HttpsError('not-found', 'QR code is unavailable.')
   const category = payment.category as CdcCategory
-  return commitPurchase(payment.uid, {
+  const outcome = await commitPurchase(payment.uid, {
     requestId: `cdcqr_${ref.id}`,
     payload: {
       merchantId: category === 'supermarket' ? 'm1' : 'm2', amountCents: payment.amountCents,
@@ -88,9 +92,19 @@ export const redeemCdcQr = onCall(async request => {
     },
   }, async (transaction, uid, _payload, transactionId) => {
     const active = (await transaction.get(activeRef(uid))).data()
-    if (active?.token !== ref.id || active.status !== 'pending' || payment.expiresAt <= Date.now()) {
+    if (active?.token !== ref.id || !['pending', 'scanned'].includes(active.status) || payment.expiresAt <= Date.now()) {
       throw new HttpsError('failed-precondition', 'QR code has expired, changed or already been redeemed.')
     }
     return { apply: () => transaction.update(activeRef(uid), { status: 'redeemed', transactionId }) }
   })
+  // A concurrent successful commit must win over a failure notification.
+  if (!outcome.ok && ['conflict', 'validation'].includes(outcome.error.kind)) {
+    await db.runTransaction(async transaction => {
+      const stateRef = activeRef(payment.uid)
+      const [state, committed] = await Promise.all([transaction.get(stateRef), transaction.get(db.doc(`users/${payment.uid}/purchaseCommits/cdcqr_${ref.id}`))])
+      const active = state.data()
+      if (!committed.exists && active?.token === ref.id && ['pending', 'scanned'].includes(active.status)) transaction.update(stateRef, { status: 'failed' })
+    })
+  }
+  return outcome
 })

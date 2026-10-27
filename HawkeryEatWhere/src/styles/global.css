@@ -46,6 +46,10 @@
   --color-clay: #e7d7c5;
   --color-paper: #fffdf8;
   --color-voucher-action: #dceefa;
+  --color-tier-member: #79c89d;
+  --color-tier-silver: #cce5e6;
+  --color-tier-gold: #ffd078;
+  --color-tier-platinum: #afb9cb;
   /* Dark amber for unknown status. Light yellow cannot reach 4.5:1 on cream. */
   --color-amber: #7f6200;
   /* Ink at reduced opacity, used behind modal dialogs. */
@@ -91,3 +95,5 @@ a {
   color: var(--color-cream);
   background: var(--color-pandan);
 }
+
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }

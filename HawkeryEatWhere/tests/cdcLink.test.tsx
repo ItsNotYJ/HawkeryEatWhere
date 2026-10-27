@@ -43,7 +43,7 @@ beforeEach(() => {
 })
 afterEach(() => { act(() => root.unmount()); container.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 async function click(text: string) {
-  const button = [...container.querySelectorAll('button')].find(item => item.textContent === text)
+  const button = [...container.querySelectorAll('button')].find(item => item.textContent === text || item.getAttribute('aria-label') === text)
   expect(button, text).toBeTruthy()
   await act(async () => button!.click())
 }
@@ -54,6 +54,9 @@ async function reenter() {
   root = createRoot(container)
   await render()
 }
+async function openInvitation() {
+  await click('CDC Wallet'); await click('General CDC'); await click('Link CDC Wallet')
+}
 async function consent() {
   await click('Link CDC Wallet')
   expect(container.querySelector('[aria-busy="true"]')).toBeTruthy()
@@ -61,8 +64,29 @@ async function consent() {
   expect(container.querySelector('h1')?.textContent).toBe('Link CDC Wallet to HawkeryEatWhere Singapore')
 }
 
-test('unlinked users consent before linking, see success, then return to the scanner with their wallet', async () => {
+test('linking from direct Wallet entry returns to Wallet without starting a camera', async () => {
+  await act(async () => root.render(createElement(QRPaymentScreen, { initialMode: 'wallet' })))
+  await click('General CDC')
+  await click('Link CDC Wallet')
+  await consent()
+  await click('Cancel')
+  expect(container.querySelector('.qr-wallet-screen')).toBeTruthy()
+  await click('General CDC')
+  await click('Link CDC Wallet')
+  await consent()
+  await click('Confirm and link')
+  await advance(2200)
+  expect(container.textContent).toContain('Returning to your wallet')
+  await click('Return to Wallet')
+  expect(container.querySelector('.qr-wallet-screen')).toBeTruthy()
+  expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled()
+})
+
+test('unlinked users start scanning and can explicitly consent to link from their wallet', async () => {
   await render()
+  expect(container.querySelector('video')).toBeTruthy()
+  expect(container.querySelector('.qr-link-screen')).toBeNull()
+  await openInvitation()
   expect(container.textContent).toContain('Pay more easily with CDC')
   expect(mocks.link).not.toHaveBeenCalled()
   await consent()
@@ -96,7 +120,7 @@ test('unlinked users consent before linking, see success, then return to the sca
 })
 
 test('declining keeps scanning available and wallet entry can reopen the link flow', async () => {
-  await render()
+  await render(); await openInvitation()
   await click('Not now')
   expect(container.querySelector('video')).toBeTruthy()
   expect(mocks.link).not.toHaveBeenCalled()
@@ -109,8 +133,8 @@ test('declining keeps scanning available and wallet entry can reopen the link fl
   expect(mocks.link).not.toHaveBeenCalled()
 })
 
-test('Not now persists across tab visits and new sessions for only the same account', async () => {
-  await render()
+test('Scan QR stays camera first across visits and accounts after declining explicit linking', async () => {
+  await render(); await openInvitation()
   await click('Not now')
   expect(localStorage.getItem('hew-cdc-link-dismissed-link-user')).toBe('true')
   await reenter()
@@ -121,24 +145,23 @@ test('Not now persists across tab visits and new sessions for only the same acco
   expect(container.querySelector('.qr-link-screen')).toBeNull()
   mocks.auth.currentUser.uid = 'another-user'
   await reenter()
+  expect(container.querySelector('video')).toBeTruthy()
+  expect(container.querySelector('.qr-link-screen')).toBeNull()
+  await openInvitation()
   expect(container.textContent).toContain('Pay more easily with CDC')
 })
 
-test('testing override reopens dismissed invitations without deleting the saved decision or changing linked wallets', async () => {
+test('legacy prompt override cannot interrupt camera entry or prevent explicit linking', async () => {
   localStorage.setItem('hew-cdc-link-dismissed-link-user', 'true')
   vi.stubEnv('VITE_FORCE_CDC_LINK_PROMPT', 'true')
   await render()
+  expect(container.querySelector('video')).toBeTruthy()
+  expect(container.querySelector('.qr-link-screen')).toBeNull()
+  await openInvitation()
   expect(container.textContent).toContain('Pay more easily with CDC')
   await click('Not now')
+  await reenter()
   expect(container.querySelector('video')).toBeTruthy()
-  await reenter()
-  expect(container.textContent).toContain('Pay more easily with CDC')
-  vi.stubEnv('VITE_FORCE_CDC_LINK_PROMPT', 'false')
-  await reenter()
-  expect(container.querySelector('.qr-link-screen')).toBeNull()
-  vi.stubEnv('VITE_FORCE_CDC_LINK_PROMPT', 'true')
-  mocks.readWallet.mockResolvedValue(wallet)
-  await reenter()
   expect(container.querySelector('.qr-link-screen')).toBeNull()
 })
 
@@ -147,7 +170,7 @@ test('blocked browser storage still allows dismissal for the mounted screen', as
     getItem: () => { throw new Error('Storage blocked') },
     setItem: () => { throw new Error('Storage blocked') },
   })
-  await render()
+  await render(); await openInvitation()
   await click('Not now')
   expect(container.querySelector('video')).toBeTruthy()
   expect(mocks.link).not.toHaveBeenCalled()
@@ -177,7 +200,7 @@ test('unlink failure preserves wallet access, retry removes CDC actions and leav
 
 test('a failed link stays on consent and retries without showing a false success', async () => {
   mocks.link.mockResolvedValueOnce({ ok: false, error: { kind: 'internal' } })
-  await render(); await consent(); await click('Confirm and link'); await advance(2200)
+  await render(); await openInvitation(); await consent(); await click('Confirm and link'); await advance(2200)
   expect(container.querySelector('[role="alert"]')?.textContent).toContain('could not be linked')
   expect(container.textContent).not.toContain('Congratulations!')
   await click('Confirm and link'); await advance(2200)
@@ -195,7 +218,7 @@ test('existing wallets skip the prompt, read failures never start linking, and l
   expect(container.querySelector('.qr-link-screen')).toBeNull()
   expect(mocks.link).not.toHaveBeenCalled()
   await act(async () => root.render(null))
-  await render(); await consent()
+  await render(); await openInvitation(); await consent()
   await act(async () => root.render(null))
   await advance(10000)
   expect(mocks.link).not.toHaveBeenCalled()

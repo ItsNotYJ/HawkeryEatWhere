@@ -9,7 +9,7 @@ import { distanceMeters } from './logic/distance'
 export type ClosedCentreWarningProps = {
   centre: CentreRecord
   selectedDate: string
-  alternatives: CentreRecord[]
+  alternatives?: CentreRecord[]
   availabilityOf: (centre: CentreRecord) => Availability
   onContinue: () => void
   onSelectAlternative: (centre: CentreRecord) => void
@@ -35,6 +35,7 @@ function ClosedCentreWarning({
           Directions are still available, but the centre is recorded as closed on that day.
         </p>
 
+        {alternatives && <>
         <h3 className="search-subtitle">Open alternatives nearby</h3>
         {alternatives.length === 0 ? (
           <p className="search-note">
@@ -59,6 +60,8 @@ function ClosedCentreWarning({
             })}
           </ul>
         )}
+
+        </>}
 
         <div className="closed-warning-actions">
           <button type="button" className="search-button" onClick={onContinue}>

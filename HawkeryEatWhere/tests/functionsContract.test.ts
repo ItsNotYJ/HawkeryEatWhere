@@ -19,7 +19,7 @@ let merchantAuth: Auth
 let merchantFunctions: Functions
 const backendRequire = createRequire(resolve('functions/package.json'))
 const backend = backendRequire('./lib/functions/src/qrpayment.js') as typeof import('../functions/src/qrpayment')
-const { getFirestore } = backendRequire('firebase-admin/firestore') as typeof import('firebase-admin/firestore')
+const { getFirestore, Timestamp } = backendRequire('firebase-admin/firestore') as typeof import('firebase-admin/firestore')
 const { getAuth: getAdminAuth } = backendRequire('firebase-admin/auth') as typeof import('firebase-admin/auth')
 beforeAll(async () => {
   vi.stubEnv('VITE_FIREBASE_API_KEY', 'demo-key')
@@ -99,8 +99,9 @@ test('real purchases deduct exact CDC and credit points once', async () => {
     expect(wallet.supermarketCents).toBe(before.supermarketCents)
     expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(pointsBefore + Math.floor(cents * 1.5 / 100))
     if (first.ok) {
-      expect((await owner.collection('receipts').doc(first.result.transactionId).get()).data()?.cdcAppliedCents).toBe(cents)
+      expect((await owner.collection('receipts').doc(first.result.transactionId).get()).data()).toMatchObject({ cdcAppliedCents: cents, pointsBalanceBefore: pointsBefore, pointsBalanceAfter: pointsBefore + Math.floor(cents * 1.5 / 100) })
       expect((await owner.collection('transactions').doc(first.result.transactionId).get()).exists).toBe(true)
+      expect((await owner.collection('pointEvents').doc(first.result.transactionId).get()).data()).toMatchObject({ reason: 'Purchase at Uncle Lim Chicken Rice', source: { kind: 'purchase', id: first.result.transactionId }, balanceAfter: pointsBefore + Math.floor(cents * 1.5 / 100) })
     }
   }), { numRuns: 100 })
   const spentWallet = (await owner.collection('wallet').doc('cdc').get()).data()!
@@ -139,7 +140,7 @@ test('real commit rejects missing auth, missing identifiers, category misuse and
 })
 test('real commit consumes a voucher once and rejects subsequent use without extra records', async () => {
   const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
-  await owner.collection('vouchers').doc('v1').set({ valueCents: 100, used: false })
+  await owner.collection('vouchers').doc('v1').set({ rewardId: 'r_hew_2', valueCents: 100, used: false, expiry: Timestamp.fromMillis(Date.now() + 60000) })
   const payload = { merchantId: 'm2', amountCents: 100, allocation: { ...allocation(), voucherCents: 100 }, voucherId: 'v1' }
   expect((await ops.commitSimulatedPurchase({ requestId: crypto.randomUUID(), payload })).ok).toBe(true)
   const count = (await owner.collection('transactions').get()).size
@@ -188,6 +189,7 @@ test('CDC QR uses owner authorization and requires the trusted claim on the dedi
   await expect(httpsCallable(merchantFunctions, 'inspectCdcQr')({ token: 'HEW-CDC-DISPLAY:general:500' })).rejects.toMatchObject({ code: 'functions/invalid-argument' })
   const preview = (await httpsCallable<unknown, CdcQrPreview>(merchantFunctions, 'inspectCdcQr')({ token: payment.token })).data
   expect(preview).toEqual({ amountCents: 500, category: 'general', merchantName: 'Uncle Lim Chicken Rice' })
+  expect((await getFirestore().doc(`users/${auth.currentUser!.uid}/cdcQrPayments/active`).get()).data()?.status).toBe('scanned')
   expect(await ops.commitSimulatedPurchase({ requestId: `cdcqr_${payment.token}`, payload: { merchantId: 'm2', amountCents: 1, allocation: allocation(1) } })).toEqual({ ok: false, error: { kind: 'validation' } })
 })
 
@@ -246,7 +248,7 @@ test('replaced, cancelled, expired, unlinked and overdrawn QR codes cannot spend
   await owner.collection('wallet').doc('cdc').update({ generalCents: 100 })
   expect((await redeemQr(overdraw.token)).ok).toBe(false)
   expect((await owner.collection('transactions').get()).size).toBe(count)
-  expect((await owner.collection('cdcQrPayments').doc('active').get()).data()?.status).toBe('pending')
+  expect((await owner.collection('cdcQrPayments').doc('active').get()).data()?.status).toBe('failed')
   const supermarket = await createQr(300, 'supermarket')
   expect((await redeemQr(supermarket.token)).ok).toBe(true)
   expect((await owner.collection('wallet').doc('cdc').get()).data()).toMatchObject({ generalCents: 100, supermarketCents: before.supermarketCents - 300 })
@@ -276,4 +278,139 @@ test('trusted purchases cap a forged limit and use the 1.5 point rate', async ()
     expect(first).toMatchObject({ ok: true, result: { pointsEarned } })
     expect(await ops.commitSimulatedPurchase(input)).toEqual(first)
   }
+})
+
+const seedRewardVoucher = async (id: string, rewardId = 'r_fairprice_5', valueCents = 500) => {
+  const ref = getFirestore().doc(`users/${auth.currentUser!.uid}/vouchers/${id}`)
+  await ref.set({ rewardId, title: rewardId === 'r_hew_5' ? '$5 HawkeryEatWhere Voucher' : '$5 FairPrice Voucher', valueCents, used: false, issuedAt: Timestamp.now(), expiry: Timestamp.fromMillis(Date.now() + 86400000), simulated: true })
+  return ref
+}
+const createVoucher = (voucherId: string) => httpsCallable<unknown, { token: string; expiresAt: number; amountCents: number }>(functions, 'createVoucherQr')({ voucherId, uid: 'forged-owner', amountCents: 1 }).then(response => response.data)
+const redeemVoucher = (token: string) => httpsCallable<unknown, OperationResult<unknown>>(merchantFunctions, 'redeemVoucherQr')({ token, amountCents: 1, uid: 'forged-owner' }).then(response => response.data)
+
+test('general vouchers cap at the order amount and supermarket vouchers cannot enter checkout', async () => {
+  await seedRewardVoucher('cap-general', 'r_hew_5')
+  const payload = { merchantId: 'm2', amountCents: 300, voucherId: 'cap-general', allocation: { ...allocation(), voucherCents: 300 } }
+  const request = { requestId: crypto.randomUUID(), payload }
+  const first = await ops.commitSimulatedPurchase(request)
+  expect(first.ok).toBe(true)
+  expect(await ops.commitSimulatedPurchase(request)).toEqual(first)
+  if (!first.ok) throw new Error('Purchase failed.')
+  const receipt = (await getFirestore().doc(`users/${auth.currentUser!.uid}/receipts/${first.result.transactionId}`).get()).data()!
+  expect(receipt).toMatchObject({ amountCents: 300, voucherAppliedCents: 300, allocation: payload.allocation })
+  expect((await getFirestore().doc(`users/${auth.currentUser!.uid}/vouchers/cap-general`).get()).data()?.used).toBe(true)
+  await seedRewardVoucher('wrong-category')
+  for (const merchantId of ['m1', 'm2']) {
+    expect(await ops.commitSimulatedPurchase({ requestId: crypto.randomUUID(), payload: { ...payload, merchantId, voucherId: 'wrong-category' } })).toMatchObject({ ok: false, error: { kind: 'conflict' } })
+  }
+  const general = await seedRewardVoucher('expired-general', 'r_hew_5')
+  await general.update({ expiry: Timestamp.fromMillis(1) })
+  expect(await ops.commitSimulatedPurchase({ requestId: crypto.randomUUID(), payload: { ...payload, voucherId: general.id } })).toMatchObject({ ok: false })
+  const valid = await seedRewardVoucher('understated-general', 'r_hew_5')
+  expect(await ops.commitSimulatedPurchase({ requestId: crypto.randomUUID(), payload: { ...payload, voucherId: valid.id, allocation: { ...allocation(), voucherCents: 100, otherCents: 200 } } })).toMatchObject({ ok: false })
+})
+
+test('voucher QR requires owner authorization and trusted merchant access', async () => {
+  await seedRewardVoucher('qr-permissions')
+  const code = await createVoucher('qr-permissions')
+  expect(code).toMatchObject({ amountCents: 500 })
+  expect(code.token).toMatch(/^[a-f0-9]{64}$/)
+  expect(code.expiresAt - Date.now()).toBeGreaterThan(170000)
+  expect(code.expiresAt - Date.now()).toBeLessThanOrEqual(180000)
+  await expect(httpsCallable(functions, 'inspectVoucherQr')({ token: code.token })).rejects.toMatchObject({ code: 'functions/permission-denied' })
+  await expect(httpsCallable(functions, 'redeemVoucherQr')({ token: code.token })).rejects.toMatchObject({ code: 'functions/permission-denied' })
+  await expect(httpsCallable(merchantFunctions, 'cancelVoucherQr')({ token: code.token })).rejects.toMatchObject({ code: 'functions/permission-denied' })
+  await expect(httpsCallable(merchantFunctions, 'createVoucherQr')({ voucherId: 'qr-permissions', uid: auth.currentUser!.uid })).rejects.toMatchObject({ code: 'functions/failed-precondition' })
+  await expect(createVoucher('../invalid')).rejects.toMatchObject({ code: 'functions/invalid-argument' })
+  await seedRewardVoucher('qr-general', 'r_hew_5')
+  await expect(createVoucher('qr-general')).rejects.toMatchObject({ code: 'functions/failed-precondition' })
+  const preview = await httpsCallable(merchantFunctions, 'inspectVoucherQr')({ token: code.token })
+  expect(preview.data).toEqual({ amountCents: 500, title: '$5 FairPrice Voucher', merchantName: 'Market Pantry Supermarket' })
+  expect((await getFirestore().doc(`users/${auth.currentUser!.uid}/vouchers/qr-permissions`).get()).data()?.qrStatus).toBe('scanned')
+  const raw = (await getFirestore().doc(`voucherQrTokens/${code.token}`).get()).data()!
+  expect(await ops.commitSimulatedPurchase({ requestId: `voucherqr_${code.token}`, payload: { merchantId: 'm1', amountCents: 500, voucherId: raw.voucherId, allocation: { ...allocation(), voucherCents: 500 } } })).toMatchObject({ ok: false, error: { kind: 'validation' } })
+  await assertFails(getDoc(doc(rules.authenticatedContext(auth.currentUser!.uid).firestore(), 'voucherQrTokens', code.token)))
+})
+
+test('replaced, cancelled, expired and consumed supermarket codes cannot charge', async () => {
+  const voucher = await seedRewardVoucher('qr-lifecycle')
+  const first = await createVoucher(voucher.id)
+  const replacement = await createVoucher(voucher.id)
+  expect(await redeemVoucher(first.token)).toMatchObject({ ok: false })
+  await httpsCallable(functions, 'cancelVoucherQr')({ token: first.token })
+  expect((await voucher.get()).data()?.qrToken).toBe(replacement.token)
+  await httpsCallable(functions, 'cancelVoucherQr')({ token: replacement.token })
+  expect(await redeemVoucher(replacement.token)).toMatchObject({ ok: false })
+  const expired = await createVoucher(voucher.id)
+  await getFirestore().doc(`voucherQrTokens/${expired.token}`).update({ expiresAt: 1 })
+  expect(await redeemVoucher(expired.token)).toMatchObject({ ok: false })
+  await expect(httpsCallable(merchantFunctions, 'inspectVoucherQr')({ token: expired.token })).rejects.toMatchObject({ code: 'functions/failed-precondition' })
+  const voucherExpired = await createVoucher(voucher.id)
+  await voucher.update({ expiry: Timestamp.fromMillis(1) })
+  expect(await redeemVoucher(voucherExpired.token)).toMatchObject({ ok: false })
+  await expect(createVoucher(voucher.id)).rejects.toMatchObject({ code: 'functions/failed-precondition' })
+  expect((await voucher.get()).data()?.used).toBe(false)
+})
+
+test('concurrent supermarket redemptions and replays consume one voucher with one receipt', async () => {
+  const voucher = await seedRewardVoucher('qr-concurrent')
+  const owner = getFirestore().doc(`users/${auth.currentUser!.uid}`)
+  const pointsBefore = (await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance ?? 0
+  const count = (await owner.collection('transactions').get()).size
+  const code = await createVoucher(voucher.id)
+  const [first, second] = await Promise.all([redeemVoucher(code.token), redeemVoucher(code.token)])
+  expect(first.ok).toBe(true)
+  expect(second).toEqual(first)
+  expect(await redeemVoucher(code.token)).toEqual(first)
+  expect((await owner.collection('transactions').get()).size).toBe(count + 1)
+  expect((await voucher.get()).data()?.used).toBe(true)
+  await expect(createVoucher(voucher.id)).rejects.toMatchObject({ code: 'functions/failed-precondition' })
+  await expect(httpsCallable(merchantFunctions, 'inspectVoucherQr')({ token: code.token })).rejects.toMatchObject({ code: 'functions/failed-precondition' })
+  if (!first.ok) throw new Error('Redemption failed.')
+  const transactionId = (first.result as { transactionId: string }).transactionId
+  expect((await owner.collection('receipts').doc(transactionId).get()).data()).toMatchObject({ merchantId: 'm1', amountCents: 500, voucherAppliedCents: 500, voucherId: voucher.id, pointsBalanceBefore: pointsBefore, pointsBalanceAfter: pointsBefore + 7 })
+})
+
+test('merchant preview notifies CDC scanning without charging and owner cancellation blocks acceptance', async () => {
+  await httpsCallable(functions, 'linkHouseholdWallet')()
+  const owner = getFirestore().doc(`users/${auth.currentUser!.uid}`)
+  const before = (await owner.collection('wallet').doc('cdc').get()).data()!
+  const count = (await owner.collection('transactions').get()).size
+  const code = await createQr(100)
+  const inspect = httpsCallable(merchantFunctions, 'inspectCdcQr')
+  await inspect({ token: code.token }); await inspect({ token: code.token })
+  expect((await owner.collection('cdcQrPayments').doc('active').get()).data()?.status).toBe('scanned')
+  expect((await owner.collection('wallet').doc('cdc').get()).data()).toEqual(before)
+  expect((await owner.collection('transactions').get()).size).toBe(count)
+  await httpsCallable(functions, 'cancelCdcQr')({ token: code.token })
+  expect((await owner.collection('cdcQrPayments').doc('active').get()).data()?.status).toBe('cancelled')
+  expect(await redeemQr(code.token)).toMatchObject({ ok: false })
+  expect((await owner.collection('cdcQrPayments').doc('active').get()).data()?.status).toBe('cancelled')
+})
+
+test('supermarket codes last three minutes, preview does not consume and rejected acceptance reports failure', async () => {
+  const voucher = await seedRewardVoucher('qr-scanning')
+  const code = await createVoucher(voucher.id)
+  expect(code.expiresAt - Date.now()).toBeGreaterThan(170000)
+  expect(code.expiresAt - Date.now()).toBeLessThanOrEqual(180000)
+  const inspect = httpsCallable(merchantFunctions, 'inspectVoucherQr')
+  await inspect({ token: code.token }); await inspect({ token: code.token })
+  expect((await voucher.get()).data()).toMatchObject({ qrStatus: 'scanned', used: false })
+  await voucher.update({ expiry: Timestamp.fromMillis(1) })
+  const before = (await getFirestore().collection(`users/${auth.currentUser!.uid}/transactions`).get()).size
+  expect(await redeemVoucher(code.token)).toMatchObject({ ok: false })
+  expect((await voucher.get()).data()).toMatchObject({ qrStatus: 'failed', used: false })
+  expect((await getFirestore().collection(`users/${auth.currentUser!.uid}/transactions`).get()).size).toBe(before)
+})
+
+test('a scanned supermarket code commits once and replay preserves confirmed state', async () => {
+  const voucher = await seedRewardVoucher('qr-scanned-success')
+  const code = await createVoucher(voucher.id)
+  await httpsCallable(merchantFunctions, 'inspectVoucherQr')({ token: code.token })
+  const [first, second] = await Promise.all([redeemVoucher(code.token), redeemVoucher(code.token)])
+  expect(first.ok).toBe(true)
+  expect(second).toEqual(first)
+  expect(await redeemVoucher(code.token)).toEqual(first)
+  expect((await voucher.get()).data()).toMatchObject({ used: true })
+  expect((await voucher.get()).data()?.qrStatus).not.toBe('failed')
 })

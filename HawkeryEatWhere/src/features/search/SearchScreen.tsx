@@ -1,5 +1,5 @@
 // The Search tab keeps one discovery state for the map and the results panel.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   CentreDataError,
   type CentreDataErrorKind,
@@ -52,7 +52,7 @@ const ERROR_TEXT: Record<CentreDataErrorKind, string> = {
 // MapTiler postal lookup for S570320, kept locally so the fallback does not need a request.
 const DEFAULT_LOCATION: Coordinates = { latitude: 1.351981448354207, longitude: 103.8369969651103 }
 
-function SearchScreen({ onBack }: { onBack?: () => void }) {
+function SearchScreen({ onBack, initialQuery = '', initialSaved = false, initialCentreId }: { onBack?: () => void; initialQuery?: string; initialSaved?: boolean; initialCentreId?: string }) {
   // The provider returns a stable module, so the screen reads it once. A retry bumps the
   // attempt counter, which re-runs the request effect below.
   const [centreData] = useState(getCentreData)
@@ -71,13 +71,13 @@ function SearchScreen({ onBack }: { onBack?: () => void }) {
 
   const [deviceLocation, setDeviceLocation] = useState<Coordinates | null>(cachedDeviceLocation)
   const searchLocation = deviceLocation ?? DEFAULT_LOCATION
-  const [openPanel, setOpenPanel] = useState<'filters' | 'results' | 'saved' | null>(null)
+  const [openPanel, setOpenPanel] = useState<'filters' | 'results' | 'saved' | null>(initialSaved ? 'saved' : initialQuery ? 'results' : null)
   const [locationPrompt, setLocationPrompt] = useState(false)
   const [locating, setLocating] = useState(false)
   const [locationMessage, setLocationMessage] = useState<string | null>(null)
 
-  const [searchText, setSearchText] = useState('')
-  const [hasSearched, setHasSearched] = useState(false)
+  const [searchText, setSearchText] = useState(initialQuery)
+  const [hasSearched, setHasSearched] = useState(Boolean(initialQuery))
   const [suggestionsOpen, setSuggestionsOpen] = useState(false)
   // The radius survives a remount, so widening it and then switching tabs keeps it.
   const [radius, setRadius] = useState(() => currentRadiusMeters())
@@ -207,6 +207,13 @@ function SearchScreen({ onBack }: { onBack?: () => void }) {
     () => new Map(allLocations.map((centre) => [centre.id, centre])),
     [allLocations],
   )
+
+  const entryOpened = useRef(false)
+  useEffect(() => {
+    if (entryOpened.current || !initialCentreId || !centresById.has(initialCentreId)) return
+    entryOpened.current = true
+    openCentreDetails(initialCentreId)
+  }, [initialCentreId, centresById])
 
   const favouriteIds = useMemo(
     () => new Set(favourites.map((favourite) => favourite.centreId)),
@@ -545,7 +552,7 @@ function SearchScreen({ onBack }: { onBack?: () => void }) {
           suggestions={suggestions}
           onSelectSuggestion={handleSelectSuggestion}
         />
-        <button type="button" className="search-bookmarks" aria-label="Favourite Centres" title="Favourite Centres" aria-expanded={openPanel === 'saved'} onClick={() => showPanel('saved')}>
+        <button type="button" className="search-bookmarks" aria-label="Favourite Locations" title="Favourite Locations" aria-expanded={openPanel === 'saved'} onClick={() => showPanel('saved')}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-6-4-6 4z" /></svg>
         </button>
         <button type="button" className="search-filter-button" aria-label="Advanced Search" title="Filters" aria-expanded={openPanel === 'filters'} aria-controls="search-advanced-panel" onClick={() => showPanel('filters')}>
@@ -608,7 +615,7 @@ function SearchScreen({ onBack }: { onBack?: () => void }) {
         {suggestionMessage ? <p className="search-location-feedback" role="status">{suggestionMessage}{shownSuggestions.length > 0 ? <button type="button" onClick={restartSuggestions}>Start again</button> : null}</p> : null}
         {openPanel === 'saved' ? <div className="search-saved-panel">{data || merchants.length > 0
           ? <FavouritesStrip favourites={favourites} centresById={centresById} availabilityOf={availabilityOf} status={favouritesStatus} onOpen={showCentreDetails} />
-          : <p className="search-status">{loadStatus === 'error' ? 'Centre details are unavailable.' : 'Loading saved centres...'}</p>
+          : <p className="search-status">{loadStatus === 'error' ? 'Centre details are unavailable.' : 'Loading saved locations...'}</p>
         }</div> : null}
         {openPanel === 'results' || (openPanel === null && !suggestionMessage && (!suggestionsOpen || suggestions.length === 0) && (loadStatus !== 'ready' || results.length === 0)) ? <div className="search-bottom">{bottomBand()}</div> : null}
       </section>

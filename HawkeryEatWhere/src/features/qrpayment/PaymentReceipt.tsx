@@ -1,11 +1,11 @@
 import type { DigitalReceipt } from './models'
 import { formatCentsToSgd } from './money'
 
-export default function PaymentReceipt({ receipt, onHome, returnLabel = 'Return to Home' }: { receipt: DigitalReceipt; onHome: () => void; returnLabel?: string }) {
+export default function PaymentReceipt({ receipt, onHome, returnLabel = 'Return to Home', embedded = false }: { receipt: DigitalReceipt; onHome: () => void; returnLabel?: string; embedded?: boolean }) {
   const paidAt = new Date(receipt.at)
   const paymentParts = Object.entries({ 'CDC vouchers': receipt.cdcAppliedCents, 'Other payment': receipt.allocation.otherCents, ...(receipt.allocation.cashCents > 0 ? { Cash: receipt.allocation.cashCents } : {}), ...(receipt.voucherAppliedCents > 0 ? { Voucher: receipt.voucherAppliedCents } : {}) }).filter(([, cents]) => cents > 0)
-  return <div className="qrpayment-screen qr-completion-screen">
-    <header className="qr-checkout-header"><button type="button" className="qr-checkout-back" aria-label={returnLabel} onClick={onHome}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg></button><h1>Payment complete</h1></header>
+  return <div className={`qrpayment-screen qr-completion-screen${embedded ? ' qr-completion-embedded' : ''}`}>
+    <header className="qr-checkout-header">{!embedded && <button type="button" className="qr-checkout-back" aria-label={returnLabel} onClick={onHome}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg></button>}<h1>Payment complete</h1></header>
     <section className="qr-receipt qr-completion-receipt" aria-label="Digital receipt">
       <header className="qr-receipt-heading">
         <p className="qr-receipt-brand">HawkeryEatWhere</p>
@@ -17,6 +17,7 @@ export default function PaymentReceipt({ receipt, onHome, returnLabel = 'Return 
       <h3 className="qr-receipt-breakdown-title">Paid with</h3>
       <dl>{paymentParts.map(([label, cents]) => <div key={label}><dt>{label}</dt><dd>SGD {formatCentsToSgd(cents)}</dd></div>)}</dl>
       <p className="qr-receipt-points"><span>Hawker Points earned</span><strong>+{receipt.pointsEarned}</strong></p>
+      <p className="qr-receipt-points"><span>Total Hawker Points</span><strong>{receipt.pointsBalanceBefore !== undefined && receipt.pointsBalanceAfter !== undefined ? `${receipt.pointsBalanceBefore} + ${receipt.pointsEarned} = ${receipt.pointsBalanceAfter}` : 'Unavailable'}</strong></p>
       <footer className="qr-receipt-footer">
         <p className="qr-receipt-id"><span>Receipt No.:</span><span>{receipt.transactionId}</span></p>
         <p className="qr-receipt-simulation">Simulated payment</p>

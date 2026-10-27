@@ -40,7 +40,7 @@ function assertSimulatedOnly(rec: UserRecord): void {
   expect(Number.isInteger(rec.pointsBalance)).toBe(true)
   // Nested transaction/receipt records only ever carry cents amounts, no currency,
   // card, or external-payment reference field.
-  const txnKeys = new Set(['transactionId', 'merchantId', 'amountCents', 'allocation', 'pointsEarned', 'merchantName', 'stallNumber', 'centreId', 'at', 'simulated', 'voucherId'])
+  const txnKeys = new Set(['transactionId', 'merchantId', 'amountCents', 'allocation', 'pointsEarned', 'merchantName', 'stallNumber', 'centreId', 'at', 'simulated', 'voucherId', 'pointsBalanceBefore', 'pointsBalanceAfter'])
   for (const t of [...rec.transactions, ...rec.receipts]) {
     for (const k of Object.keys(t)) expect(txnKeys.has(k)).toBe(true)
     for (const k of Object.keys(t.allocation)) expect(['generalCents', 'supermarketCents', 'voucherCents', 'otherCents', 'cashCents'].includes(k)).toBe(true)

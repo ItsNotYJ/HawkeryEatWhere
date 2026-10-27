@@ -4,13 +4,14 @@ import SimulatedValue from '../../components/SimulatedValue'
 import type { CdcWallet } from './models'
 
 type Props = {
+  returnToWallet?: boolean
   onLinked: (wallet: CdcWallet) => void
   onDone: () => void
   onCancel: () => void
 }
 
 /** Guides consent and simulated linking, reports success only after the wallet service succeeds. */
-export default function LinkCdcWallet({ onLinked, onDone, onCancel }: Props) {
+export default function LinkCdcWallet({ onLinked, onDone, onCancel, returnToWallet = false }: Props) {
   const [step, setStep] = useState<'prompt' | 'opening' | 'consent' | 'linking' | 'success'>('prompt')
   const [error, setError] = useState('')
   const [linkedWallet, setLinkedWallet] = useState<CdcWallet | null>(null)
@@ -80,8 +81,8 @@ export default function LinkCdcWallet({ onLinked, onDone, onCancel }: Props) {
           <div><dt>General CDC Vouchers</dt><dd>SGD <SimulatedValue label="" cents={linkedWallet.generalCents} /></dd></div>
           <div><dt>Supermarket CDC Vouchers</dt><dd>SGD <SimulatedValue label="" cents={linkedWallet.supermarketCents} /></dd></div>
         </dl>}
-        <p className="qr-link-note" role="status">Returning to the scanner…</p>
-        <button type="button" onClick={onDone}>Start scanning</button>
+        <p className="qr-link-note" role="status">{returnToWallet ? 'Returning to your wallet…' : 'Returning to the scanner…'}</p>
+        <button type="button" onClick={onDone}>{returnToWallet ? 'Return to Wallet' : 'Start scanning'}</button>
       </>}
     </div>
   </section>

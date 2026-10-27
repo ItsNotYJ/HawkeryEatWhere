@@ -43,6 +43,8 @@ type Transaction = {
   simulated?: true
   voucherId?: string
   pointsEarned: number
+  pointsBalanceBefore?: number
+  pointsBalanceAfter?: number
 }
 type Voucher = { voucherId: string; rewardId: string; costPoints: number; valueCents?: number; used?: boolean; expiry?: number }
 type Progress = { progressId: string; challengeOrTrailId: string; step: string; completed: boolean }
@@ -186,7 +188,7 @@ export function createStubOperations(deps: StubDeps = {}): CrossFeatureOperation
           draft.walletGeneralCents = nextGeneral
           draft.walletSupermarketCents = nextSupermarket
           draft.transactions.push(txn)
-          draft.receipts.push(txn)
+          draft.receipts.push({ ...txn, pointsBalanceBefore: draft.pointsBalance, pointsBalanceAfter: draft.pointsBalance + pointsEarned })
           draft.pointsBalance += pointsEarned
           if (voucher) voucher.used = true
           return {
