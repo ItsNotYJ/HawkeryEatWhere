@@ -48,6 +48,32 @@ The development middleware holds its response for ten minutes, so a page reload 
 
 Set the Vercel project root directory to `HawkeryEatWhere/`. `vercel.json` sets the function duration, and the file name `api/centre-data.ts` sets the `/api/centre-data` route.
 
+## Vercel branch previews
+
+Use `bugfix/vercel-deployment` for preview testing. This checkout tracks that branch in `softwarelab3/2006-SCEA-Y1`. The Vercel project must connect to that repository to deploy pushes from the current origin. If Vercel remains connected to `ItsNotYJ/HawkeryEatWhere`, push the same branch and commit to that repository before deploying. Use these project settings.
+
+| Setting | Value |
+| --- | --- |
+| Root Directory | `HawkeryEatWhere` |
+| Framework Preset | `Vite` |
+| Install Command | `npm ci` |
+| Build Command | `npm run build` |
+| Output Directory | `dist` |
+
+Keep the production branch set to the existing release branch. Do not select `bugfix/vercel-deployment` as production when using it for preview testing. Commit and push the hosting fixes on `bugfix/vercel-deployment` to create a preview through the Git integration. Local edits are not included until committed and pushed. To deploy the latest remote commit manually, use Create Deployment in Vercel and enter `bugfix/vercel-deployment` as the Git reference. Redeploying an older deployment reuses its original source commit, so confirm that the new deployment lists the intended commit and Preview environment before testing. See [Vercel Git deployments](https://vercel.com/docs/git).
+
+Add the variables listed in `.env.example` to the Vercel Preview environment using the configured development Firebase project values. Keep the local `.env` and `.env.local` files out of Git. Enable `VITE_USE_REAL_CENTRE_DATA` and `VITE_USE_REAL_FUNCTIONS` with the string `true` for live integration testing. Firebase Authentication and several Firestore services still need configuration when these flags are disabled. A successful static build alone does not verify those integrations.
+
+Keep `DATA_GOV_SG_API_KEY` in the server environment. All `VITE_` values are public browser configuration. Never upload Firebase Admin credentials, service account keys, or OneMap account secrets as `VITE_` variables. Rebuild the preview after changing environment variables because Vite embeds browser values during the build. See [Vercel environment variables](https://vercel.com/docs/environment-variables).
+
+Review Firebase Authentication authorized domains and API key website restrictions for the exact preview hostname. Add that hostname where the enabled authentication methods require it. MapTiler must allow the preview origin for postal searches. Prefer the stable branch preview hostname when configuring restricted origins.
+
+Vercel deploys the frontend and the two handlers in `api/`. Keep shared helpers in `server/`, because Vercel treats supported files inside `api/` as separate Functions. Firebase Functions and Firestore Rules require a separate Firebase deployment. Preview builds use the Firebase project identified by their environment variables, so they can change that project's account data and simulated balances. Use development accounts and a development project for isolated testing.
+
+Vercel compiles the API handlers separately after the Vite build. It reads the root `tsconfig.json` without following project references. The root configuration therefore includes Node types and rewrites relative TypeScript imports to JavaScript paths during emission. Keep those settings in the root configuration even though local development also has `tsconfig.node.json`. The existing `@types/node` dependency supplies the required types. See [Vercel Node runtime](https://vercel.com/docs/functions/runtimes/node-js).
+
+Check the preview on a phone or with mobile device emulation. Desktop widths intentionally display the mobile use notice. Verify sign in, profile loading, favourites, discovery, postal search and one simulated purchase using test data. Check `/api/centre-data` and `/api/gowhere-data?page=0` for JSON responses. If either fails, inspect its Vercel Function logs. Inspect browser console errors separately for Firebase permissions, callable failures and origin restrictions. `npm run preview` serves static build output and does not run the Vercel API handlers.
+
 ## Firestore data and testing
 
 `users/{uid}` stores `displayName` and `createdAt`. The first profile uses the Firebase Authentication email as its display name. Later sign ins preserve a changed name.
