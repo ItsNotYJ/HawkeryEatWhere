@@ -1,0 +1,69 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owns(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    match /users/{userId} {
+      // Only the signed in user can access this profile.
+      allow get: if owns(userId);
+      allow create: if owns(userId)
+        && request.resource.data.keys().hasOnly(['displayName', 'createdAt'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1
+        && request.resource.data.displayName.size() <= 50;
+      // A user may change their name, but cannot change other profile fields.
+      allow update: if owns(userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1
+        && request.resource.data.displayName.size() <= 50;
+
+      match /preferences/payment {
+        allow get: if owns(userId);
+        allow create, update: if owns(userId)
+          && request.resource.data.keys().hasOnly(['defaultPaymentMethod'])
+          && request.resource.data.defaultPaymentMethod in ['Debit / Credit Card', 'Google Pay', 'Apple Pay', 'PayNow'];
+      }
+
+      match /wallet/cdc { allow get: if owns(userId); }
+      match /cdcQrPayments/active { allow get: if owns(userId); }
+      match /walletEvents/{eventId} { allow read: if owns(userId); }
+      match /transactions/{transactionId} { allow read: if owns(userId); }
+      match /receipts/{receiptId} { allow read: if owns(userId); }
+
+      // Hawker Points, point history and reward vouchers are Protected Records.
+      // The owner may read them. Only the trusted rewards Functions write them.
+      match /loyalty/points {
+        allow get: if owns(userId);
+        // Initialization grants no points. Updates and deletion remain denied.
+        allow create: if owns(userId)
+          && request.resource.data.keys().hasOnly(['pointsBalance', 'simulated'])
+          && request.resource.data.pointsBalance == 0
+          && request.resource.data.simulated == true;
+      }
+      match /badges/{badgeId} { allow read: if owns(userId); }
+      match /progress/streak { allow get: if owns(userId); }
+      match /pointEvents/{eventId} { allow read: if owns(userId); }
+      match /vouchers/{voucherId} { allow read: if owns(userId); }
+
+      match /favourites/{centreId} {
+        // Favourites belong to the same user as the parent profile.
+        allow read, create, delete: if owns(userId);
+      }
+    }
+
+    // Protected Record paths (CDC Wallet balance, Hawker Points, Reward Vouchers,
+    // Transactions, Challenge/Trail Progress) are reserved here. Foundation creates
+    // no such documents and grants no access. A later feature spec that owns a
+    // Protected Record MAY add an `allow get: if owns(ownerUid)` rule to grant the
+    // owner read only; it MUST NOT grant client write. Writes stay with Trusted
+    // Cloud Functions (R7 AC1, R7 AC2). The catch-all deny below keeps every path
+    // not explicitly granted unreadable and unwritable from any client (R7 AC3).
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

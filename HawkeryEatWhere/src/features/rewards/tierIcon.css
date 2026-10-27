@@ -1,0 +1,8 @@
+.tier-icon { width: 40px; height: 40px; flex-shrink: 0; fill: var(--color-pandan); }
+.tier-icon-crown { fill: var(--color-tier-member); stroke: var(--color-pandan); stroke-width: 1; }
+.tier-icon-edge { fill: var(--color-pandan); }
+.tier-icon-shadow { fill: var(--color-clay); }
+.tier-icon-jewel { fill: var(--color-paper); }
+.tier-icon--silver .tier-icon-crown { fill: var(--color-tier-silver); }
+.tier-icon--gold .tier-icon-crown { fill: var(--color-tier-gold); }
+.tier-icon--platinum .tier-icon-crown { fill: var(--color-tier-platinum); }

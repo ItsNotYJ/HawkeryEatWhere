@@ -1,0 +1,2 @@
+.search-device-marker { display: grid; place-items: center; border: 2px solid var(--color-ink); border-radius: 50%; background: #D5A21C; box-shadow: 0 0 0 4px rgb(213 162 28 / 25%); }
+.search-device-marker span { width: 6px; height: 6px; border-radius: 50%; background: var(--color-ink); }
