@@ -9,6 +9,8 @@ import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestE
 import { connectAuthEmulator, getAuth as getClientAuth, signInWithEmailAndPassword, signInAnonymously, signOut, type Auth } from 'firebase/auth'
 import { connectFunctionsEmulator, getFunctions, httpsCallable, type Functions } from 'firebase/functions'
 import { deleteDoc, doc, getDoc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore'
+import { TRAILS } from '../src/features/trails/trailSeed'
+import { trailStopPoints, trailTotalPoints } from '../src/features/trails/trailRewards'
 import type { CrossFeatureOperations, OperationResult, ProgressEvent } from '../src/contract/featureInterfaces'
 let rules: RulesTestEnvironment
 let auth: Auth
@@ -74,7 +76,7 @@ test('Trail check-ins complete once and grant the configured points reward', asy
       trailId: 'trail-classics',
       stopId,
       withinRadius: true,
-    })).toMatchObject({ ok: true, result: { completed: false } })
+    })).toMatchObject({ ok: true, result: { completed: false, stopPointsGranted: trailStopPoints(TRAILS[0], stopId) } })
   }
 
   const completionId = id()
@@ -86,7 +88,7 @@ test('Trail check-ins complete once and grant the configured points reward', asy
   })
   expect(completed).toMatchObject({
     ok: true,
-    result: { progressId: 'trail-classics', completed: true, rewardGranted: { kind: 'points', points: 50 } },
+    result: { progressId: 'trail-classics', completed: true, rewardGranted: { kind: 'none' }, stopPointsGranted: trailStopPoints(TRAILS[0], 'stop-3') },
   })
   expect(await advance(completionId, {
     kind: 'stop_checkin',
@@ -97,8 +99,8 @@ test('Trail check-ins complete once and grant the configured points reward', asy
 
   const owner = getFirestore().collection('users').doc(uid)
   expect((await owner.collection('userTrails').doc('trail-classics').get()).data()?.status).toBe('completed')
-  expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(50)
-  expect((await owner.collection('pointEvents').get()).size).toBe(1)
+  expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(trailTotalPoints(TRAILS[0]))
+  expect((await owner.collection('pointEvents').get()).size).toBe(3)
   // Each newly recorded check-in also counts once toward the dining streak. Coordinates are never stored.
   expect((await owner.collection('streak').doc('dining').get()).data()?.count).toBe(3)
   expect(JSON.stringify((await owner.collection('userTrails').doc('trail-classics').get()).data())).not.toMatch(/latitude|longitude/)
@@ -118,8 +120,16 @@ test('a purchase at a qualifying stop centre completes that stop, other purchase
   expect((await ops.advanceChallengeTrailProgress({ requestId: crypto.randomUUID().replaceAll('-', ''), payload: { event: { kind: 'trail_start', trailId: 'trail-classics' } } })).ok).toBe(true)
   expect((await purchase('m2')).ok).toBe(true)
   expect((await owner.collection('userTrails').doc('trail-classics').get()).data()?.completedStopIds).toEqual([])
-  expect((await purchase('m3')).ok).toBe(true)
+  const pointsBeforeStop = (await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance ?? 0
+  const stopPurchase = await purchase('m3')
+  expect(stopPurchase.ok).toBe(true)
   expect((await owner.collection('userTrails').doc('trail-classics').get()).data()?.completedStopIds).toEqual(['stop-2'])
+  expect((await owner.collection('userTrails').doc('trail-classics').get()).data()?.rewardedStopIds).toEqual(['stop-2'])
+  if (stopPurchase.ok) {
+    const awards = (await owner.collection('pointEvents').get()).docs.filter(record => record.id.startsWith(`progress_${stopPurchase.result.transactionId}_`)).map(record => record.data())
+    expect(awards.filter(award => award.reason.startsWith('Trail stop'))).toMatchObject([{ points: trailStopPoints(TRAILS[0], 'stop-2') }])
+    expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(pointsBeforeStop + 1 + awards.reduce((total, award) => total + award.points, 0))
+  }
 
   // The client cannot forge a purchase completion through the callable.
   expect(await ops.advanceChallengeTrailProgress({ requestId: crypto.randomUUID().replaceAll('-', ''), payload: { event: { kind: 'stop_purchase', trailId: 'trail-classics', centreId: 'Maxwell Food Centre' } } }))
@@ -505,3 +515,65 @@ test('a scanned supermarket code commits once and replay preserves confirmed sta
   expect((await voucher.get()).data()).toMatchObject({ used: true })
   expect((await voucher.get()).data()?.qrStatus).not.toBe('failed')
 })
+
+
+test('trail stop points cannot be farmed by replay, concurrent requests or abandoning and restarting', async () => {
+  await signOut(auth)
+  await signInAnonymously(auth)
+  const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+  const advance = (event: ProgressEvent, requestId = crypto.randomUUID()) => ops.advanceChallengeTrailProgress({ requestId, payload: { event } })
+  expect((await advance({ kind: 'trail_start', trailId: 'trail-classics' })).ok).toBe(true)
+  const event: ProgressEvent = { kind: 'stop_checkin', trailId: 'trail-classics', stopId: 'stop-1', withinRadius: true }
+  const requestId = crypto.randomUUID()
+  const results = await Promise.all([advance(event, requestId), advance(event)])
+  expect(results.every(result => result.ok)).toBe(true)
+  const first = results[0]
+  expect(await advance(event, requestId)).toEqual(first)
+  const points = trailStopPoints(TRAILS[0], 'stop-1')
+  expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(points)
+  expect((await advance({ kind: 'trail_transition', trailId: 'trail-classics', to: 'abandoned' })).ok).toBe(true)
+  expect((await advance({ kind: 'trail_start', trailId: 'trail-classics' })).ok).toBe(true)
+  expect(await advance(event)).toMatchObject({ ok: true, result: { stopPointsGranted: 0 } })
+  expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(points)
+  expect((await owner.collection('pointEvents').get()).size).toBe(1)
+}, 30000)
+
+test('the NTU mock stop awards only its configured points and expired open trails do not block it', async () => {
+  await signOut(auth)
+  await signInAnonymously(auth)
+  const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+  await owner.collection('userTrails').doc('trail-summer-sampler').set({ status: 'active', completedStopIds: [] })
+  const advance = (event: ProgressEvent) => ops.advanceChallengeTrailProgress({ requestId: crypto.randomUUID(), payload: { event } })
+  expect((await advance({ kind: 'trail_start', trailId: 'trail-ntu-ccds-demo' })).ok).toBe(true)
+  expect((await owner.collection('userTrails').doc('trail-summer-sampler').get()).data()?.status).toBe('expired')
+  expect(await advance({ kind: 'stop_checkin', trailId: 'trail-ntu-ccds-demo', stopId: 'stop-1', withinRadius: true })).toMatchObject({ ok: true, result: { completed: true, stopPointsGranted: 10 } })
+  expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(10)
+  expect(await advance({ kind: 'trail_start', trailId: 'trail-summer-sampler' })).toMatchObject({ ok: false, error: { kind: 'validation' } })
+}, 30000)
+
+
+test('legacy progress keeps completed stops without granting retroactive stop points', async () => {
+  await signOut(auth)
+  await signInAnonymously(auth)
+  const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+  await owner.collection('userTrails').doc('trail-classics').set({ status: 'active', completedStopIds: ['stop-1'] })
+  const advance = (event: ProgressEvent) => ops.advanceChallengeTrailProgress({ requestId: crypto.randomUUID(), payload: { event } })
+  expect(await advance({ kind: 'stop_checkin', trailId: 'trail-classics', stopId: 'stop-2', withinRadius: true })).toMatchObject({ ok: true, result: { stopPointsGranted: trailStopPoints(TRAILS[0], 'stop-2') } })
+  expect((await owner.collection('userTrails').doc('trail-classics').get()).data()?.rewardedStopIds).toEqual(['stop-1', 'stop-2'])
+  expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(trailStopPoints(TRAILS[0], 'stop-2'))
+}, 30000)
+
+
+test('start, pause, resume and abandon commit owner trail state in Firestore', async () => {
+  await signOut(auth)
+  await signInAnonymously(auth)
+  const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+  const advance = (event: ProgressEvent) => ops.advanceChallengeTrailProgress({ requestId: crypto.randomUUID(), payload: { event } })
+  expect((await advance({ kind: 'trail_start', trailId: 'trail-classics' })).ok).toBe(true)
+  expect((await owner.collection('userTrails').doc('trail-classics').get()).data()).toMatchObject({ status: 'active', completedStopIds: [] })
+  expect((await advance({ kind: 'stop_checkin', trailId: 'trail-classics', stopId: 'stop-1', withinRadius: true })).ok).toBe(true)
+  for (const to of ['paused', 'active', 'abandoned'] as const) {
+    expect((await advance({ kind: 'trail_transition', trailId: 'trail-classics', to })).ok).toBe(true)
+    expect((await owner.collection('userTrails').doc('trail-classics').get()).data()).toMatchObject({ status: to, completedStopIds: ['stop-1'], rewardedStopIds: ['stop-1'] })
+  }
+}, 30000)

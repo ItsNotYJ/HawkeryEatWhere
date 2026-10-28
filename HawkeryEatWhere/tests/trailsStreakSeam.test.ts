@@ -2,7 +2,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 
 // The seam reads one owner document. Firestore is replaced so the read outcome is controlled.
 const getDoc = vi.fn()
-vi.mock('firebase/firestore', () => ({ doc: (...path: unknown[]) => path, getDoc: (ref: unknown) => getDoc(ref) }))
+vi.mock('firebase/firestore', () => ({ doc: (...path: unknown[]) => path, getDocFromServer: (ref: unknown) => getDoc(ref) }))
 vi.mock('../src/lib/firestore', () => ({ db: {} }))
 vi.mock('../src/lib/firebase', () => ({ auth: { currentUser: { uid: 'owner' } } }))
 
