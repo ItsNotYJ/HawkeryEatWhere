@@ -47,6 +47,10 @@ service cloud.firestore {
       match /badges/{badgeId} { allow read: if owns(userId); }
       match /progress/streak { allow get: if owns(userId); }
       match /pointEvents/{eventId} { allow read: if owns(userId); }
+      // Trails progress is owner-readable and written only through advanceChallengeTrailProgress.
+      match /userTrails/{trailId} { allow read: if owns(userId); }
+      match /challengeProgress/{id} { allow read: if owns(userId); }
+      match /streak/{streakId} { allow read: if owns(userId); }
       match /vouchers/{voucherId} { allow read: if owns(userId); }
 
       match /favourites/{centreId} {

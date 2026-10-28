@@ -3,6 +3,7 @@ import { getFirestore } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { requireMerchant } from './cdcQr'
 import { commitPurchase } from './qrpayment'
+import { trailsPurchaseHook } from './advanceChallengeTrailProgress'
 import { CATALOGUE } from '../../src/features/rewards/rewardsData'
 import { merchantSeed } from '../../src/features/qrpayment/merchantSeed'
 
@@ -78,10 +79,11 @@ export const redeemVoucherQr = onCall(async request => {
     requestId: `voucherqr_${ref.id}`,
     payload: { merchantId: 'm1', amountCents: voucher.valueCents, voucherId: payment.voucherId,
       allocation: { generalCents: 0, supermarketCents: 0, voucherCents: voucher.valueCents, otherCents: 0, cashCents: 0 } },
-  }, async transaction => {
+  }, async (transaction, uid, purchase, transactionId) => {
     const current = (await transaction.get(voucherRef)).data()
     if (current?.qrToken !== ref.id || current.qrStatus === 'failed' || payment.expiresAt <= Date.now()) throw new HttpsError('failed-precondition', 'Voucher QR is unavailable.')
-    return { apply: () => {} }
+    // A voucher purchase also advances trail, challenge and streak progress in the same commit.
+    return trailsPurchaseHook(transaction, uid, purchase, transactionId)
   }, 'Supermarket')
   // A concurrent successful commit must win over a failure notification.
   if (!outcome.ok && ['conflict', 'validation'].includes(outcome.error.kind)) {

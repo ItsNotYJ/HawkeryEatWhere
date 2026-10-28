@@ -9,7 +9,19 @@ npm install
 npm run dev
 ```
 
-Copy the Web app configuration into `.env.local`. Vite reads `VITE_` variables at startup, so restart the dev server after changing them. Firebase exports `auth` and `db` as `null` until valid settings are present.
+Copy `.env.example` to `.env.development.local` and fill in the Web app configuration. Vite reads `VITE_` variables at startup, so restart the dev server after changing them. Firebase exports `auth` and `db` as `null` until valid settings are present. Use `.env.development.local` rather than `.env.local`, because Vite also loads `.env.local` during tests and its flags break tests that expect the defaults.
+
+### Local emulators
+
+Set `VITE_USE_EMULATORS=true` to run the app against local Firebase emulators. They use this checkout's Firestore Rules and Functions, so new backend work can be tried before anything is deployed. The app switches to the `demo-hawkeryeatwhere` project, and Firebase refuses any call from a `demo-` project to a real one. Accounts and data are throwaway and disappear when the emulators stop. Run these in two terminals.
+
+```sh
+npm --prefix functions run build
+npx firebase emulators:start --only auth,firestore,functions --project demo-hawkeryeatwhere
+npm run dev
+```
+
+Rebuild Functions after changing them. The emulator UI at http://127.0.0.1:4000 shows the stored records. Directions need OneMap secrets and do not work in emulator mode.
 
 ## Useful commands
 
@@ -186,6 +198,23 @@ The supplied loading, success and failure JSON animations live under src/feature
 
 Deploy commitSimulatedPurchase and redeemCdcQr after building Functions to apply the shared points rate and purchase cap to both payment paths. Frontend changes alone do not update deployed Functions. Local tests use the existing demo emulator project and do not change live accounts.
 
+
+## Hawker Trails, challenges and streaks
+
+The Trails tab lists the seeded trails in `src/features/trails/trailSeed.ts` and challenges in `challengeSeed.ts`. Users can filter trails, open details with a stops map, and start, pause, resume, abandon and check in through `advanceChallengeTrailProgress`. Trail history, challenge progress, earned badges and the dining streak are owner reads of `users/{uid}/userTrails`, `challengeProgress`, `badges` and `streak/dining`. Rules deny every client write to those paths.
+
+A check in asks for device location only when the user taps the stop button and waits up to 20 seconds. The browser decides whether the device is within the stop radius and sends only that result. Coordinates are never stored or sent. The Function trusts that result in this prototype.
+
+Each newly recorded check in also counts as a centre visit challenge activity and a dining streak activity. Every committed simulated purchase, including a CDC QR redemption, runs the trails purchase hook inside the same transaction. It completes a matching qualifying stop of the active trail, advances purchase challenges and advances the dining streak. Bonus points from a completed trail or challenge are added in that same transaction.
+
+Trails always calls the deployed Function, like Rewards. Deploy the Functions and Firestore Rules before manual testing against the hosted project.
+
+```sh
+npm --prefix functions run build
+npx firebase deploy --only functions,firestore:rules --project hawkeryeatwhere-sc2006
+```
+
+`npm run test` covers the trail rules, the streak seam and the screen states. `npm run test:firestore` covers the Function, the purchase hook and the read rules in the emulators.
 
 ## Wallet payment preferences
 

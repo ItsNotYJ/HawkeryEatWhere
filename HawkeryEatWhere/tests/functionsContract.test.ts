@@ -9,7 +9,7 @@ import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestE
 import { connectAuthEmulator, getAuth as getClientAuth, signInWithEmailAndPassword, signInAnonymously, signOut, type Auth } from 'firebase/auth'
 import { connectFunctionsEmulator, getFunctions, httpsCallable, type Functions } from 'firebase/functions'
 import { deleteDoc, doc, getDoc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore'
-import type { CrossFeatureOperations, OperationResult } from '../src/contract/featureInterfaces'
+import type { CrossFeatureOperations, OperationResult, ProgressEvent } from '../src/contract/featureInterfaces'
 let rules: RulesTestEnvironment
 let auth: Auth
 let functions: Functions
@@ -44,6 +44,91 @@ beforeAll(async () => {
 }, 30000)
 afterAll(async () => { if (auth) await signOut(auth); if (merchantApp) await deleteApp(merchantApp); if (rules) await rules.cleanup(); vi.unstubAllEnvs() })
 const allocation = (generalCents = 0) => ({ generalCents, supermarketCents: 0, voucherCents: 0, otherCents: 0, cashCents: 0 })
+test('Trail check-ins complete once and grant the configured points reward', async () => {
+  await signOut(auth)
+  await signInAnonymously(auth)
+  const uid = auth.currentUser!.uid
+  const id = () => crypto.randomUUID().replaceAll('-', '')
+  const advance = (requestId: string, event: ProgressEvent) =>
+    ops.advanceChallengeTrailProgress({
+      requestId,
+      payload: { event },
+    })
+
+  expect(await advance(id(), { kind: 'trail_start', trailId: 'trail-classics' })).toMatchObject({
+    ok: true,
+    result: { progressId: 'trail-classics', completed: false, rewardGranted: { kind: 'none' } },
+  })
+
+  const outside = await advance(id(), {
+    kind: 'stop_checkin',
+    trailId: 'trail-classics',
+    stopId: 'stop-1',
+    withinRadius: false,
+  })
+  expect(outside).toMatchObject({ ok: false, error: { kind: 'validation' } })
+
+  for (const stopId of ['stop-1', 'stop-2']) {
+    expect(await advance(id(), {
+      kind: 'stop_checkin',
+      trailId: 'trail-classics',
+      stopId,
+      withinRadius: true,
+    })).toMatchObject({ ok: true, result: { completed: false } })
+  }
+
+  const completionId = id()
+  const completed = await advance(completionId, {
+    kind: 'stop_checkin',
+    trailId: 'trail-classics',
+    stopId: 'stop-3',
+    withinRadius: true,
+  })
+  expect(completed).toMatchObject({
+    ok: true,
+    result: { progressId: 'trail-classics', completed: true, rewardGranted: { kind: 'points', points: 50 } },
+  })
+  expect(await advance(completionId, {
+    kind: 'stop_checkin',
+    trailId: 'trail-classics',
+    stopId: 'stop-3',
+    withinRadius: true,
+  })).toEqual(completed)
+
+  const owner = getFirestore().collection('users').doc(uid)
+  expect((await owner.collection('userTrails').doc('trail-classics').get()).data()?.status).toBe('completed')
+  expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(50)
+  expect((await owner.collection('pointEvents').get()).size).toBe(1)
+  // Each newly recorded check-in also counts once toward the dining streak. Coordinates are never stored.
+  expect((await owner.collection('streak').doc('dining').get()).data()?.count).toBe(3)
+  expect(JSON.stringify((await owner.collection('userTrails').doc('trail-classics').get()).data())).not.toMatch(/latitude|longitude/)
+}, 30000)
+
+test('a purchase at a qualifying stop centre completes that stop, other purchases leave the trail unchanged', async () => {
+  await signOut(auth)
+  await signInAnonymously(auth)
+  const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+  expect((await httpsCallable<void, OperationResult<unknown>>(functions, 'linkHouseholdWallet')()).data.ok).toBe(true)
+  const purchase = (merchantId: string) => ops.commitSimulatedPurchase({ requestId: crypto.randomUUID(), payload: { merchantId, amountCents: 100, allocation: allocation(100) } })
+
+  // No active trail yet, so the purchase only advances the streak.
+  expect((await purchase('m3')).ok).toBe(true)
+  expect((await owner.collection('userTrails').get()).empty).toBe(true)
+
+  expect((await ops.advanceChallengeTrailProgress({ requestId: crypto.randomUUID().replaceAll('-', ''), payload: { event: { kind: 'trail_start', trailId: 'trail-classics' } } })).ok).toBe(true)
+  expect((await purchase('m2')).ok).toBe(true)
+  expect((await owner.collection('userTrails').doc('trail-classics').get()).data()?.completedStopIds).toEqual([])
+  expect((await purchase('m3')).ok).toBe(true)
+  expect((await owner.collection('userTrails').doc('trail-classics').get()).data()?.completedStopIds).toEqual(['stop-2'])
+
+  // The client cannot forge a purchase completion through the callable.
+  expect(await ops.advanceChallengeTrailProgress({ requestId: crypto.randomUUID().replaceAll('-', ''), payload: { event: { kind: 'stop_purchase', trailId: 'trail-classics', centreId: 'Maxwell Food Centre' } } }))
+    .toMatchObject({ ok: false, error: { kind: 'validation' } })
+  // Later tests expect an unlinked wallet, so continue as a fresh user.
+  await signOut(auth)
+  await signInAnonymously(auth)
+}, 30000)
+
 test('wallet linking creates both balances once and rejects unauthenticated calls', async () => {
   const link = httpsCallable<unknown, OperationResult<unknown>>(functions, 'linkHouseholdWallet')
   const links = await Promise.all([link({ uid: 'forged-owner', generalCents: 99999999, supermarketCents: 99999999 }), link()])
@@ -97,9 +182,15 @@ test('real purchases deduct exact CDC and credit points once', async () => {
     const wallet = (await owner.collection('wallet').doc('cdc').get()).data()!
     expect(wallet.generalCents).toBe(before.generalCents - cents)
     expect(wallet.supermarketCents).toBe(before.supermarketCents)
-    expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(pointsBefore + Math.floor(cents * 1.5 / 100))
+    // A purchase can also complete a purchase challenge, whose bonus is recorded as its own point event.
+    const bonus = first.ok
+      ? (await owner.collection('pointEvents').get()).docs
+        .filter(d => d.id.startsWith(`progress_${first.result.transactionId}_`))
+        .reduce((sum, d) => sum + d.data().points, 0)
+      : 0
+    expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(pointsBefore + Math.floor(cents * 1.5 / 100) + bonus)
     if (first.ok) {
-      expect((await owner.collection('receipts').doc(first.result.transactionId).get()).data()).toMatchObject({ cdcAppliedCents: cents, pointsBalanceBefore: pointsBefore, pointsBalanceAfter: pointsBefore + Math.floor(cents * 1.5 / 100) })
+      expect((await owner.collection('receipts').doc(first.result.transactionId).get()).data()).toMatchObject({ cdcAppliedCents: cents, pointsBalanceBefore: pointsBefore, pointsBalanceAfter: pointsBefore + Math.floor(cents * 1.5 / 100) + bonus })
       expect((await owner.collection('transactions').doc(first.result.transactionId).get()).exists).toBe(true)
       expect((await owner.collection('pointEvents').doc(first.result.transactionId).get()).data()).toMatchObject({ reason: 'Purchase at Uncle Lim Chicken Rice', source: { kind: 'purchase', id: first.result.transactionId }, balanceAfter: pointsBefore + Math.floor(cents * 1.5 / 100) })
     }

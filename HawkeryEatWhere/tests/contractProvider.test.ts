@@ -17,9 +17,10 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-test.each(['', 'false', '0'])('rewards uses its callable while unfinished operations remain stubbed with flag %j', (flag) => {
+test.each(['', 'false', '0'])('rewards and trails use their callables while unfinished operations remain stubbed with flag %j', (flag) => {
   vi.stubEnv('VITE_USE_REAL_FUNCTIONS', flag)
   expect(getOperations().redeemReward).toBe(callableOperations.redeemReward)
+  expect(getOperations().advanceChallengeTrailProgress).toBe(callableOperations.advanceChallengeTrailProgress)
   expect(getOperations().commitSimulatedPurchase).toBe(stubOperations.commitSimulatedPurchase)
 })
 

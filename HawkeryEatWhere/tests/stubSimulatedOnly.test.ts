@@ -66,8 +66,7 @@ test('every operation produces a record that keeps value only in simulated cents
       pointsArb,
       pointsArb,
       pointsArb,
-      fc.string({ minLength: 1, maxLength: 8 }),
-      async (purchase, award, deduct, redeem, step) => {
+      async (purchase, award, deduct, redeem) => {
         const store = seededStore()
         const ops = createStubOperations({ auth, store })
 
@@ -84,7 +83,10 @@ test('every operation produces a record that keeps value only in simulated cents
         await ops.redeemReward({ requestId: 'r4', payload: { rewardId: 'rw1', costPoints: redeem } })
         assertSimulatedOnly(store.get(uid)!)
 
-        await ops.advanceChallengeTrailProgress({ requestId: 'r5', payload: { challengeOrTrailId: 'c1', step } })
+        await ops.advanceChallengeTrailProgress({
+          requestId: 'r5',
+          payload: { event: { kind: 'trail_start', trailId: 'trail-classics' } },
+        })
         assertSimulatedOnly(store.get(uid)!)
       },
     ),
