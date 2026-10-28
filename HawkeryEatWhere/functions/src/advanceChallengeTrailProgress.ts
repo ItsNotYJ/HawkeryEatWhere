@@ -19,6 +19,7 @@ import { resolvePurchaseStop } from '../../src/features/trails/resolvePurchaseSt
 import { STREAK_WINDOW_MS, streakTransition } from '../../src/features/trails/streakTransition'
 import { CHALLENGES, type Challenge } from '../../src/features/trails/challengeSeed'
 import { TRAILS, type RewardSpec, type Trail } from '../../src/features/trails/trailSeed'
+import { trailStopPoints } from '../../src/features/trails/trailRewards'
 
 // Request ID cap from the spec. Only URL safe characters are accepted so the ID is safe in a document path.
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]+$/
@@ -154,7 +155,7 @@ async function startTrail(ctx: ProgressContext, trailId: string): Promise<Advanc
   if (ctx.nowMs > def.validityEndMs) throw new Rejection('This trail is no longer available.')
 
   const ref = trailRef(ctx, trailId)
-  const existing = (await ctx.tx.get(ref)).data() as { status: TrailStatus } | undefined
+  const existing = (await ctx.tx.get(ref)).data() as { status: TrailStatus, completedStopIds?: string[], rewardedStopIds?: string[] } | undefined
   if (existing && existing.status !== 'abandoned' && existing.status !== 'expired') {
     throw new Rejection(
       existing.status === 'completed'
@@ -167,12 +168,19 @@ async function startTrail(ctx: ProgressContext, trailId: string): Promise<Advanc
   const open = await ctx.tx.get(
     ctx.db.collection(`users/${ctx.uid}/userTrails`).where('status', 'in', ['active', 'paused']),
   )
-  if (!open.empty) throw new Rejection('Only one active trail is allowed at a time.')
+  const expired = open.docs.filter(record => {
+    const definition = TRAILS.find(trail => trail.id === record.id)
+    return definition && ctx.nowMs > definition.validityEndMs
+  })
+  if (open.size !== expired.length) throw new Rejection('Only one active trail is allowed at a time.')
+  for (const record of expired) ctx.tx.set(record.ref, { status: 'expired' }, { merge: true })
 
   ctx.tx.set(ref, {
     trailId,
     status: 'active',
     completedStopIds: [],
+    // Keep prior awards across abandonment and restart. Legacy completed stops do not receive retroactive points.
+    rewardedStopIds: existing?.rewardedStopIds ?? existing?.completedStopIds ?? [],
     startedAt: Timestamp.fromMillis(ctx.nowMs),
     completedAt: null,
   })
@@ -245,7 +253,7 @@ async function purchaseStop(
 async function completeStop(ctx: ProgressContext, def: Trail, stopId: string): Promise<AdvanceProgressResult> {
   const ref = trailRef(ctx, def.id)
   const trail = (await ctx.tx.get(ref)).data() as
-    | { status: TrailStatus, completedStopIds: string[] }
+    | { status: TrailStatus, completedStopIds: string[], rewardedStopIds?: string[] }
     | undefined
   if (!trail) throw new Rejection('Start this trail before checking in.')
   if (trail.status !== 'active') throw new Rejection('This trail is not active.')
@@ -260,6 +268,10 @@ async function completeStop(ctx: ProgressContext, def: Trail, stopId: string): P
   if (trail.completedStopIds.includes(stopId)) return noChange(def.id)
 
   ctx.stopRecorded = true
+  const rewardedStopIds = trail.rewardedStopIds ?? trail.completedStopIds
+  const stopPointsGranted = rewardedStopIds.includes(stopId) ? 0 : trailStopPoints(def, stopId)
+  if (stopPointsGranted > 0) ctx.awards.push({ points: stopPointsGranted, reason: `Trail stop ${def.name}, ${stopId}` })
+  const nextRewarded = [...new Set([...rewardedStopIds, stopId])]
   const nextDone = [...trail.completedStopIds, stopId]
   const reconcile = reconcileTrail(
     def.stops.map((stop) => stop.stopId),
@@ -270,22 +282,24 @@ async function completeStop(ctx: ProgressContext, def: Trail, stopId: string): P
   )
 
   if (!reconcile.complete) {
-    ctx.tx.set(ref, { completedStopIds: nextDone }, { merge: true })
-    return { progressId: def.id, completed: false, rewardGranted: NO_REWARD }
+    ctx.tx.set(ref, { completedStopIds: nextDone, rewardedStopIds: nextRewarded }, { merge: true })
+    return { progressId: def.id, completed: false, rewardGranted: NO_REWARD, stopPointsGranted }
   }
 
   // Status moves to completed in the same commit as the reward, so a second check-in cannot reward again.
-  const rewardGranted = await grantReward(ctx, def.reward, `Completed trail ${def.name}`)
+  // Point totals are paid at stops. Only a configured badge is awarded at completion.
+  const rewardGranted = def.reward.kind === 'badge' ? await grantReward(ctx, def.reward, `Completed trail ${def.name}`) : NO_REWARD
   ctx.tx.set(
     ref,
     {
       status: 'completed',
       completedStopIds: nextDone,
+      rewardedStopIds: nextRewarded,
       completedAt: Timestamp.fromMillis(ctx.nowMs),
     },
     { merge: true },
   )
-  return { progressId: def.id, completed: true, rewardGranted }
+  return { progressId: def.id, completed: true, rewardGranted, stopPointsGranted }
 }
 
 // Enrols the user in a challenge. A second join is rejected, so there is at most one progress record per challenge.

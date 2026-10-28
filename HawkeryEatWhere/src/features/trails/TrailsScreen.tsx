@@ -3,18 +3,19 @@
 // trusted advanceChallengeTrailProgress Function. All rewards here are simulated.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AdvanceProgressResult, ProgressEvent } from '../../contract/featureInterfaces'
-import { CHALLENGES, type Challenge } from './challengeSeed'
+import { BADGES, CHALLENGES, type Challenge } from './challengeSeed'
 import { evaluateChallenge } from './evaluateChallenge'
-import { filterTrails, type TrailFilters } from './filterTrails'
+import { filterTrails, sortTrailsByLocation, type TrailFilters } from './filterTrails'
 import { realTrailsStreakSeam } from './seams/trailsStreak'
 import TrailDetails, { FeedbackLine, RewardText } from './TrailDetails'
 import { STATUS_LABEL, badgeName, displayStatus, formatDate, type Feedback } from './trailsDisplay'
-import { TRAILS, type Trail } from './trailSeed'
+import { TRAILS, TRAIL_REGIONS, type Trail } from './trailSeed'
 import {
   LOAD_TIMEOUT_MS,
   advanceProgress,
   loadTrailsProgress,
   newRequestId,
+  progressLoadError,
   withTimeout,
   type ChallengeProgress,
   type TrailStatus,
@@ -22,16 +23,27 @@ import {
 } from './trailsService'
 import '../../components/simulatedValue.css'
 import './trails.css'
+import { trailArtwork } from './trailArtwork'
+import { trailTotalPoints } from './trailRewards'
+import { requestDeviceLocation } from '../search/locationSession'
+import { haversineMeters, type LatLng } from './withinRadius'
 
-type Load<T> = { state: 'loading' } | { state: 'error' } | { state: 'ready', value: T }
+type Load<T> = { state: 'loading' } | { state: 'error', message?: string } | { state: 'ready', value: T }
 type ScopedFeedback = Feedback & { scope: string }
 
 const FILTER_FIELDS: { key: keyof TrailFilters, label: string }[] = [
   { key: 'theme', label: 'Theme' },
-  { key: 'area', label: 'Area' },
   { key: 'distanceBand', label: 'Distance' },
-  { key: 'difficulty', label: 'Difficulty' },
 ]
+
+const BANNERS = {
+  Explore: { label: 'Your food adventure', title: 'A new trail awaits.', description: 'Check in, discover, and collect rewards.' },
+  Challenges: { label: 'Your next challenge', title: 'Small quests. Big shiok.', description: 'Turn everyday visits into rewarding milestones.' },
+  Badges: { label: 'Your achievement collection', title: 'Make every visit count.', description: 'Collect badges and keep your dining streak going.' },
+  History: { label: 'Your trail story', title: 'Look how far you’ve come.', description: 'Revisit the adventures and milestones you’ve collected.' },
+} as const
+
+const VIEWS = ['Explore', 'Challenges', 'Badges', 'History'] as const
 
 const HISTORY_GROUPS: { label: string, statuses: TrailStatus[] }[] = [
   { label: 'Active', statuses: ['active', 'paused'] },
@@ -41,7 +53,7 @@ const HISTORY_GROUPS: { label: string, statuses: TrailStatus[] }[] = [
 ]
 
 const rewardPhrase = (reward: AdvanceProgressResult['rewardGranted']) =>
-  reward.kind === 'points' ? ` You earned ${reward.points} bonus Hawker Points (simulated).`
+  reward.kind === 'points' ? ` You earned ${reward.points} bonus Hawker Points.`
   : reward.kind === 'badge' ? ` You earned the ${badgeName(reward.badgeId)} badge (simulated).`
   : ''
 
@@ -54,7 +66,7 @@ function successText(event: ProgressEvent, result: AdvanceProgressResult): strin
         : event.to === 'active' ? 'Trail resumed.'
         : 'Trail abandoned. You can now start another trail.'
     case 'stop_checkin':
-      return result.completed ? `Trail completed!${rewardPhrase(result.rewardGranted)}` : 'Stop checked in.'
+      return `${result.completed ? 'Trail completed!' : 'Stop checked in.'}${result.stopPointsGranted ? ` You earned ${result.stopPointsGranted} Hawker Points.` : ''}${rewardPhrase(result.rewardGranted)}`
     case 'challenge_join': return 'Challenge joined. Qualifying activity now counts toward it.'
     default: return 'Progress recorded.'
   }
@@ -67,7 +79,7 @@ function LoadNotice({ load, what, onRetry }: { load: Load<unknown>, what: string
   if (load.state === 'error') {
     return (
       <div className="trails-error" role="alert">
-        <p>Your {what} could not be loaded. Nothing shown here is current.</p>
+        <p>Your {what} could not be loaded. {load.message ?? 'Try again to see your latest progress.'}</p>
         <button type="button" className="trails-secondary" onClick={onRetry}>Try again</button>
       </div>
     )
@@ -78,8 +90,13 @@ function LoadNotice({ load, what, onRetry }: { load: Load<unknown>, what: string
 function TrailsScreen() {
   const [progress, setProgress] = useState<Load<TrailsProgress>>({ state: 'loading' })
   const [streak, setStreak] = useState<Load<number>>({ state: 'loading' })
+  const [view, setView] = useState<(typeof VIEWS)[number]>('Explore')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [filters, setFilters] = useState<TrailFilters>({})
+  const [origin, setOrigin] = useState<LatLng | null>(null)
+  const [locating, setLocating] = useState(false)
+  const [locationNotice, setLocationNotice] = useState('')
+  const locationRequest = useRef(0)
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState<ScopedFeedback | null>(null)
   // Request IDs of unconfirmed actions, so a retry of the same action reuses its ID (R13 AC9).
@@ -88,24 +105,18 @@ function TrailsScreen() {
   const [now, setNow] = useState(Date.now)
 
   // Each read is bounded, and a failure never leaves an earlier value on screen.
-  const fetchProgress = useCallback(async () => {
-    try {
-      const value = await withTimeout(loadTrailsProgress(), LOAD_TIMEOUT_MS, 'timeout')
-      setNow(Date.now())
-      setProgress({ state: 'ready', value })
-    } catch {
-      setProgress({ state: 'error' })
-    }
-  }, [])
+  const fetchProgress = useCallback(() => loadTrailsProgress().then(value => {
+    setNow(Date.now())
+    setProgress({ state: 'ready', value })
+  }, error => {
+    setProgress({ state: 'error', message: progressLoadError(error) })
+  }), [])
 
-  const fetchStreak = useCallback(async () => {
-    try {
-      const { count } = await withTimeout(realTrailsStreakSeam.getStreak(), LOAD_TIMEOUT_MS, 'timeout')
-      setStreak({ state: 'ready', value: count })
-    } catch {
-      setStreak({ state: 'error' })
-    }
-  }, [])
+  const fetchStreak = useCallback(() => withTimeout(realTrailsStreakSeam.getStreak(), LOAD_TIMEOUT_MS, 'timeout').then(({ count }) => {
+    setStreak({ state: 'ready', value: count })
+  }, error => {
+    setStreak({ state: 'error', message: progressLoadError(error) })
+  }), [])
 
   const reloadProgress = () => { setProgress({ state: 'loading' }); return fetchProgress() }
   const reloadStreak = () => { setStreak({ state: 'loading' }); return fetchStreak() }
@@ -114,6 +125,34 @@ function TrailsScreen() {
     void fetchProgress()
     void fetchStreak()
   }, [fetchProgress, fetchStreak])
+
+  const locate = useCallback(async () => {
+    const request = ++locationRequest.current
+    setLocating(true)
+    const location = await requestDeviceLocation().catch(() => null)
+    if (request !== locationRequest.current) return
+    setOrigin(location)
+    setLocating(false)
+    setLocationNotice(location ? '' : 'Location is unavailable. Trails remain in their default order.')
+  }, [])
+
+  // Read location automatically only when permission was already granted. Other users keep catalogue order.
+  useEffect(() => {
+    let active = true
+    let permission: PermissionStatus | undefined
+    const cancelLocation = () => { locationRequest.current++ }
+    const changed = () => {
+      if (permission?.state === 'granted') void locate()
+      else { locationRequest.current++; setOrigin(null); setLocating(false) }
+    }
+    void navigator.permissions?.query({ name: 'geolocation' }).then(status => {
+      if (!active) return
+      permission = status
+      permission.addEventListener('change', changed)
+      if (status.state === 'granted') void locate()
+    }).catch(() => {})
+    return () => { active = false; cancelLocation(); permission?.removeEventListener('change', changed) }
+  }, [locate])
 
   // Commits one action, then rereads progress so the screen shows the stored result.
   async function runAction(event: ProgressEvent) {
@@ -136,167 +175,195 @@ function TrailsScreen() {
       })
     }
     setBusy(false)
+    return outcome.ok
   }
 
   const data = progress.state === 'ready' ? progress.value : null
   const userTrails = useMemo(() => new Map((data?.trails ?? []).map((t) => [t.trailId, t])), [data])
-  const openTrail = data?.trails.find((t) => t.status === 'active' || t.status === 'paused')
-  const visibleTrails = useMemo(() => filterTrails(TRAILS, filters), [filters])
+  const openTrail = data?.trails.find(t => {
+    const definition = TRAILS.find(def => def.id === t.trailId)
+    return definition && ['active', 'paused'].includes(displayStatus(t, definition, now))
+  })
+  const visibleTrails = useMemo(() => sortTrailsByLocation(filterTrails(TRAILS, filters), origin, now), [filters, origin, now])
+  const sectionLoad = (key: 'trails' | 'challenges' | 'badges'): Load<TrailsProgress> =>
+    data?.unavailable?.[key] ? { state: 'error', message: data.unavailable[key] } : progress
+  const trailsReady = sectionLoad('trails').state === 'ready'
+  const challengesReady = sectionLoad('challenges').state === 'ready'
+  const badgesReady = sectionLoad('badges').state === 'ready'
   const selected = TRAILS.find((t) => t.id === selectedId)
-
-  if (selected) {
-    return (
-      <div className="trails">
-        <TrailDetails
-          trail={selected}
-          userTrail={userTrails.get(selected.id)}
-          openTrail={openTrail}
-          now={now}
-          busy={busy}
-          ready={progress.state === 'ready'}
-          feedback={feedback?.scope === 'trail' ? feedback : null}
-          setFeedback={(f) => setFeedback(f && { ...f, scope: 'trail' })}
-          onAction={runAction}
-          onBack={() => { setSelectedId(null); setFeedback(null) }}
-        />
-        <LoadNotice load={progress} what="trail progress" onRetry={() => void reloadProgress()} />
-      </div>
-    )
-  }
 
   const openDef = openTrail && TRAILS.find((t) => t.id === openTrail.trailId)
 
   return (
-    <div className="trails">
-      <h1 className="home-title">Trails</h1>
-      <p className="trails-intro">Hawker Trails, challenges, badges and streaks. All rewards are simulated.</p>
-
-      {openTrail && openDef && (
-        <section className="trails-current" aria-labelledby="current-trail-title">
-          <h2 id="current-trail-title" className="trails-subhead">Your current trail</h2>
-          <TrailRow trail={openDef} status={displayStatus(openTrail, openDef, now)} done={openTrail.completedStopIds.length} onOpen={setSelectedId} />
-        </section>
-      )}
-
-      <section aria-labelledby="browse-title">
-        <h2 id="browse-title" className="trails-subhead">Browse trails</h2>
-        <div className="trails-filters">
-          {FILTER_FIELDS.map(({ key, label }) => (
-            <label key={key} className="trails-filter">
-              <span>{label}</span>
-              <select value={filters[key] ?? ''} onChange={(e) => setFilters({ ...filters, [key]: e.target.value })}>
-                <option value="">Any</option>
-                {[...new Set(TRAILS.map((t) => t[key]))].map((value) => <option key={value} value={value}>{value}</option>)}
-              </select>
-            </label>
-          ))}
-          <button type="button" className="trails-quiet" onClick={() => setFilters({})} disabled={Object.values(filters).every((v) => !v)}>
-            Clear filters
-          </button>
+    <div className={`trails${view === 'Explore' ? ' is-explore' : ''}`}>
+      <header className="trails-passport">
+        <div className="trails-passport-copy">
+          <div><span>{BANNERS[view].label}</span><h1>{BANNERS[view].title}</h1><p>{BANNERS[view].description}</p></div>
+          <TrailIcon kind={view === 'Badges' ? 'badge' : 'route'} />
         </div>
-        {visibleTrails.length === 0
-          ? <p className="trails-note" role="status">No trails match these filters. Clear a filter to see more.</p>
-          : (
-            <ul className="trails-list">
-              {visibleTrails.map((trail) => {
-                const mine = userTrails.get(trail.id)
-                return (
-                  <li key={trail.id}>
-                    <TrailRow trail={trail} status={mine ? displayStatus(mine, trail, now) : null} done={mine?.completedStopIds.length ?? 0} onOpen={setSelectedId} />
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-      </section>
+        <dl className="trails-stats" aria-label="Your trail achievements">
+          <div><dt>Trails completed</dt><dd>{trailsReady ? data!.trails.filter(t => t.status === 'completed').length : '—'}</dd></div>
+          <div><dt>Stops checked in</dt><dd>{trailsReady ? data!.trails.reduce((total, t) => total + t.completedStopIds.length, 0) : '—'}</dd></div>
+          <div><dt>Badges earned</dt><dd>{badgesReady ? data!.badgeIds.length : '—'}</dd></div>
+        </dl>
+      </header>
 
-      <section aria-labelledby="challenges-title">
-        <h2 id="challenges-title" className="trails-subhead">Challenges</h2>
-        <LoadNotice load={progress} what="challenge progress" onRetry={() => void reloadProgress()} />
-        {data && (
-          <ul className="trails-list">
-            {CHALLENGES.map((challenge) => (
-              <li key={challenge.id}>
-                <ChallengeItem
-                  challenge={challenge}
-                  progress={data.challenges.find((c) => c.challengeId === challenge.id)}
-                  now={now}
-                  busy={busy}
-                  feedback={feedback?.scope === challenge.id ? feedback : null}
-                  onJoin={() => void runAction({ kind: 'challenge_join', challengeId: challenge.id })}
-                />
-              </li>
-            ))}
-          </ul>
+      <nav className="trails-views" aria-label="Trail sections">
+        {VIEWS.map(item => <button key={item} type="button" aria-current={view === item ? 'page' : undefined}
+          onClick={() => setView(item)}>{item}</button>)}
+      </nav>
+
+      {view === 'Explore' && <>
+        <LoadNotice load={sectionLoad('trails')} what="trail progress" onRetry={() => void reloadProgress()} />
+        {openTrail && openDef && (
+          <section className="trails-current" aria-labelledby="current-trail-title">
+            <div className="trails-section-heading"><h2 id="current-trail-title" className="trails-subhead">Your current trail</h2><span>Keep going!</span></div>
+            <TrailRow trail={openDef} status={displayStatus(openTrail, openDef, now)} completedStopIds={openTrail.completedStopIds} now={now} origin={origin} onOpen={setSelectedId} />
+          </section>
         )}
-      </section>
-
-      <section aria-labelledby="badges-title">
-        <h2 id="badges-title" className="trails-subhead">Badges and dining streak</h2>
-        <LoadNotice load={streak} what="dining streak" onRetry={() => void reloadStreak()} />
-        {streak.state === 'ready' && (
-          <p className="trails-streak">
-            {streak.value > 0
-              ? <><strong>{streak.value}</strong> day dining streak</>
-              : 'No active dining streak. A simulated purchase or trail check-in starts one.'}
-          </p>
-        )}
-        <LoadNotice load={progress} what="badges" onRetry={() => void reloadProgress()} />
-        {data && (data.badgeIds.length === 0
-          ? <p className="trails-note">No badges earned yet. Complete a trail or challenge to earn one.</p>
-          : (
-            <ul className="trails-badges" aria-label="Earned badges">
-              {data.badgeIds.map((id) => (
-                <li key={id}><span aria-hidden="true">★</span> {badgeName(id)} <span className="trails-meta">Earned</span></li>
-              ))}
-            </ul>
-          ))}
-      </section>
-
-      <section aria-labelledby="history-title">
-        <h2 id="history-title" className="trails-subhead">Trail history</h2>
-        <LoadNotice load={progress} what="trail history" onRetry={() => void reloadProgress()} />
-        {data && HISTORY_GROUPS.map((group) => {
-          const entries = data.trails.flatMap((ut) => {
-            const def = TRAILS.find((t) => t.id === ut.trailId)
-            return def && group.statuses.includes(displayStatus(ut, def, now)) ? [{ ut, def }] : []
-          })
-          return (
-            <div key={group.label} className="trails-history-group">
-              <h3>{group.label}</h3>
-              {entries.length === 0
-                ? <p className="trails-note">None</p>
-                : (
-                  <ul className="trails-list">
-                    {entries.map(({ ut, def }) => (
-                      <li key={def.id}>
-                        <TrailRow trail={def} status={displayStatus(ut, def, now)} done={ut.completedStopIds.length} onOpen={setSelectedId} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
+        <section aria-labelledby="browse-title">
+          <div className="trails-section-heading"><h2 id="browse-title" className="trails-subhead">Find your next trail</h2><span>{visibleTrails.length} trails</span></div>
+          <div className="trails-filter-bar">
+            <div className="trails-filter-chips" role="group" aria-label="Region">
+              {['', ...TRAIL_REGIONS].map(region => <button key={region} type="button" className="trails-filter-chip trails-region" data-region={region || undefined}
+                aria-pressed={(filters.area ?? '') === region} onClick={() => setFilters({ ...filters, area: region })}>{region || 'All regions'}</button>)}
             </div>
-          )
-        })}
-      </section>
+            <div className="trails-filter-chips" role="group" aria-label="Difficulty">
+              {['', 'Easy', 'Moderate', 'Hard'].map(level => <button key={level} type="button" className="trails-filter-chip trails-difficulty" data-difficulty={level || undefined}
+                aria-pressed={(filters.difficulty ?? '') === level} onClick={() => setFilters({ ...filters, difficulty: level })}>{level || 'Any difficulty'}</button>)}
+            </div>
+            <div className="trails-filter-tools">
+              <details className="trails-filter-disclosure">
+                <summary>More filters{filters.theme || filters.distanceBand ? ' · Active' : ''}</summary>
+                <div className="trails-filters">
+                  {FILTER_FIELDS.map(({ key, label }) => <label key={key} className="trails-filter">
+                    <span>{label}</span>
+                    <select value={filters[key] ?? ''} onChange={e => setFilters({ ...filters, [key]: e.target.value })}>
+                      <option value="">Any {label.toLowerCase()}</option>
+                      {[...new Set(TRAILS.map(t => t[key]))].map(value => <option key={value} value={value}>{value}</option>)}
+                    </select>
+                  </label>)}
+                </div>
+              </details>
+              <button type="button" className="trails-quiet" onClick={() => setFilters({})} disabled={Object.values(filters).every(v => !v)}>Clear filters</button>
+            </div>
+          </div>
+          <div className="trails-sort-order">
+            <span>{locating ? 'Getting your location…' : origin ? 'Nearest first stop' : 'Default order'}</span>
+            <button type="button" className="trails-quiet" disabled={locating} onClick={() => void locate()}>{origin ? 'Refresh location' : 'Use my location'}</button>
+          </div>
+          {locationNotice && <p className="trails-section-intro" role="status">{locationNotice}</p>}
+          {visibleTrails.length === 0
+            ? <p className="trails-empty" role="status">No trails match these filters. Clear a filter to see more.</p>
+            : <ul className="trails-list">{visibleTrails.map((trail) => {
+              const mine = userTrails.get(trail.id)
+              return <li key={trail.id}><TrailRow trail={trail} status={mine ? displayStatus(mine, trail, now) : null} completedStopIds={mine?.completedStopIds ?? []} now={now} origin={origin} onOpen={setSelectedId} /></li>
+            })}</ul>}
+        </section>
+      </>}
+
+      {view === 'Challenges' && <section aria-labelledby="challenges-title">
+        <h2 id="challenges-title" className="trails-subhead">Small quests. Tasty rewards.</h2>
+        <p className="trails-section-intro">Make each visit count. Open a challenge to see how to earn its reward.</p>
+        <LoadNotice load={sectionLoad('challenges')} what="challenge progress" onRetry={() => void reloadProgress()} />
+        <ul className="trails-list">{CHALLENGES.map((challenge) => <li key={challenge.id}>
+          <ChallengeItem challenge={challenge} progress={data?.challenges.find(c => c.challengeId === challenge.id)}
+            now={now} busy={busy} ready={challengesReady}
+            feedback={feedback?.scope === challenge.id ? feedback : null}
+            onJoin={() => void runAction({ kind: 'challenge_join', challengeId: challenge.id })} />
+        </li>)}</ul>
+      </section>}
+
+      {view === 'Badges' && <section aria-labelledby="badges-title">
+        <h2 id="badges-title" className="trails-subhead">Your little hall of fame</h2>
+        <p className="trails-section-intro">Collect memories, earn badges, and keep the good food going.</p>
+        <LoadNotice load={streak} what="dining streak" onRetry={() => void reloadStreak()} />
+        {streak.state === 'ready' && <div className="trails-streak">
+          <TrailIcon kind="flame" /><div><strong>{streak.value}</strong> <span>day dining streak</span>
+            <p>{streak.value > 0 ? 'Keep it going with your next qualifying activity.' : 'No active dining streak. A simulated purchase or trail check-in starts one.'}</p>
+            <p className="trails-meta">Complete a qualifying activity within 24 hours to continue your streak.</p>
+          </div>
+        </div>}
+        <h3 className="trails-subhead">Badge collection</h3>
+        <LoadNotice load={sectionLoad('badges')} what="badges" onRetry={() => void reloadProgress()} />
+        {badgesReady && <>
+          {data!.badgeIds.length === 0 && <p className="trails-section-intro">No badges earned yet. Complete a trail or challenge to earn one.</p>}
+          <ul className="trails-badges" aria-label="Badge collection">
+            {[...BADGES, ...data!.badgeIds.filter(id => !BADGES.some(b => b.id === id)).map(id => ({ id, name: badgeName(id), description: 'A reward for your hawker adventures.' }))].map(badge => {
+              const earned = data!.badgeIds.includes(badge.id)
+              return <li key={badge.id} className={earned ? 'is-earned' : 'is-locked'}>
+                <TrailIcon kind="badge" /><strong>{badge.name}</strong><p>{badge.description}</p><span>{earned ? 'Earned' : 'Not earned yet'}</span>
+              </li>
+            })}
+          </ul>
+        </>}
+      </section>}
+
+      {view === 'History' && <section aria-labelledby="history-title">
+        <h2 id="history-title" className="trails-subhead">Your trail story</h2>
+        <p className="trails-section-intro">Every adventure has a place here.</p>
+        <LoadNotice load={sectionLoad('trails')} what="trail history" onRetry={() => void reloadProgress()} />
+        {trailsReady && (data!.trails.length === 0
+          ? <div className="trails-empty"><TrailIcon kind="route" /><h3>Your first chapter is waiting</h3><p>No trail history yet. Pick a trail and start exploring.</p><button type="button" className="trails-primary" onClick={() => setView('Explore')}>Find a trail</button></div>
+          : HISTORY_GROUPS.map((group) => {
+            const entries = data!.trails.flatMap((ut) => {
+              const def = TRAILS.find((t) => t.id === ut.trailId)
+              return def && group.statuses.includes(displayStatus(ut, def, now)) ? [{ ut, def }] : []
+            })
+            return <div key={group.label} className="trails-history-group">
+              <h3>{group.label} <span>{entries.length}</span></h3>
+              {entries.length === 0 ? <p className="trails-note">No {group.label.toLowerCase()} trails.</p>
+                : <ul className="trails-list">{entries.map(({ ut, def }) => <li key={def.id}><TrailRow trail={def} status={displayStatus(ut, def, now)} completedStopIds={ut.completedStopIds} now={now} origin={origin} onOpen={setSelectedId} /></li>)}</ul>}
+            </div>
+          }))}
+      </section>}
+      {selected && <TrailDetails
+        key={selected.id}
+        trail={selected}
+        userTrail={userTrails.get(selected.id)}
+        openTrail={openTrail}
+        now={now}
+        busy={busy}
+        ready={trailsReady}
+        feedback={feedback?.scope === 'trail' ? feedback : null}
+        setFeedback={f => setFeedback(f && { ...f, scope: 'trail' })}
+        onAction={runAction}
+        onBack={() => { setSelectedId(null); setFeedback(null) }}
+        notice={<LoadNotice load={sectionLoad('trails')} what="trail progress" onRetry={() => void reloadProgress()} />}
+      />}
     </div>
   )
 }
 
+function TrailIcon({ kind }: { kind: 'route' | 'badge' | 'flame' }) {
+  return <svg className="trails-icon" viewBox="0 0 24 24" aria-hidden="true">
+    {kind === 'route' ? <><circle cx="5" cy="18" r="3" /><circle cx="19" cy="6" r="3" /><path d="M8 18h4a3 3 0 0 0 3-3v-3a3 3 0 0 1 3-3" /></>
+      : kind === 'badge' ? <><circle cx="12" cy="9" r="6" /><path d="m8 14-1 8 5-3 5 3-1-8M12 6v6m-3-3h6" /></>
+      : <path d="M12 2c1 5 5 5 5 9 1-1 2-3 2-3s3 5 1 9a9 9 0 0 1-16-1C2 10 8 8 8 5c0 4 2 5 2 5s3-3 2-8Z" />}
+  </svg>
+}
+
 // One trail summary that opens its details. Status is text, not colour alone.
-function TrailRow({ trail, status, done, onOpen }: { trail: Trail, status: TrailStatus | null, done: number, onOpen: (id: string) => void }) {
+function TrailRow({ trail, status, completedStopIds, now, origin, onOpen }: {
+  trail: Trail, status: TrailStatus | null, completedStopIds: string[], now: number, origin: LatLng | null, onOpen: (id: string) => void,
+}) {
+  const done = trail.stops.filter(stop => completedStopIds.includes(stop.stopId)).length
+  const expired = now > trail.validityEndMs
+  const distance = origin ? haversineMeters(origin, trail.stops[0].location) : null
   return (
-    <button type="button" className="trails-row" onClick={() => onOpen(trail.id)}>
-      <span className="trails-row-title">{trail.name}</span>
-      <span>{trail.objective}</span>
-      <span className="trails-meta">{trail.theme} · {trail.area} · {trail.distanceBand} · {trail.difficulty}</span>
-      <span className="trails-meta">Valid {formatDate(trail.validityStartMs)} to {formatDate(trail.validityEndMs)}</span>
-      {status && (
-        <span className="trails-progress-line">
-          <span className={`trails-status is-${status}`}>{STATUS_LABEL[status]}</span>
-          {done} of {trail.stops.length} stops
+    <button type="button" className={`trails-row${expired ? ' is-expired' : ''}`} onClick={() => onOpen(trail.id)}>
+      <img className="trails-row-image" src={trailArtwork[trail.artwork]} alt="" loading="lazy" width="1200" height="400" />
+      <span className="trails-row-body">
+        <span className="trails-row-top">
+          <span className="trails-region" data-region={trail.area}>{trail.area}</span>
+          <span className="trails-difficulty" data-difficulty={trail.difficulty}>{trail.difficulty}</span>
         </span>
-      )}
+        <span className="trails-row-title">{trail.name}</span>
+        <span className="trails-meta">{trail.stops.length} {trail.stops.length === 1 ? 'stop' : 'stops'}{trail.stops.length > 1 ? ` · ${(trail.distanceMeters / 1000).toFixed(1)} km est.` : ''}{distance !== null ? ` · ${(distance / 1000).toFixed(1)} km away` : ''}{trail.demo ? ' · Mock trail' : ''}</span>
+        {expired && <span className="trails-expired-label">Expired</span>}
+        {status && <span className="trails-progress-line"><span className={`trails-status is-${status}`}>{STATUS_LABEL[status]}</span>{done} of {trail.stops.length} stops</span>}
+        <span className="trails-row-footer"><span className="trails-reward">Up to {trailTotalPoints(trail)} pts{trail.reward.kind === 'badge' ? ' + badge' : ''}</span><span className="trails-row-cta">{status === 'active' || status === 'paused' ? 'Continue trail' : 'View trail'} <span aria-hidden="true">↗</span></span></span>
+      </span>
     </button>
   )
 }
@@ -306,16 +373,18 @@ type ChallengeItemProps = {
   progress: ChallengeProgress | undefined,
   now: number,
   busy: boolean,
+  ready: boolean,
   feedback: Feedback | null,
   onJoin: () => void,
 }
 
 // One challenge as a native disclosure. Opening it shows criteria, progress, expiry and reward (R9 AC2).
-function ChallengeItem({ challenge, progress, now, busy, feedback, onJoin }: ChallengeItemProps) {
+function ChallengeItem({ challenge, progress, now, busy, ready, feedback, onJoin }: ChallengeItemProps) {
   const count = progress?.progress ?? 0
   const evaluation = evaluateChallenge(count, challenge.criteria.target, challenge.expiryMs, now)
   const status =
-    progress?.status === 'completed' ? 'Completed'
+    !ready ? 'Progress unavailable'
+    : progress?.status === 'completed' ? 'Completed'
     : progress?.status === 'expired' || evaluation.expired ? 'Expired'
     : progress ? 'In progress'
     : challenge.requiresJoining ? 'Not joined'
@@ -325,8 +394,11 @@ function ChallengeItem({ challenge, progress, now, busy, feedback, onJoin }: Cha
   return (
     <details className="trails-challenge" open={feedback !== null || undefined}>
       <summary>
+        <span className="trails-challenge-icon"><TrailIcon kind="badge" /></span>
         <span className="trails-row-title">{challenge.objective}</span>
-        <span className="trails-meta">{status} · {Math.min(count, challenge.criteria.target)} of {challenge.criteria.target}</span>
+        <span className="trails-meta">{status}{ready && ` · ${Math.min(count, challenge.criteria.target)} of ${challenge.criteria.target}`}</span>
+        <span className="trails-reward"><RewardText reward={challenge.reward} /></span>
+        <span className="trails-meta">Ends {formatDate(challenge.expiryMs)} · View details</span>
       </summary>
       <div className="trails-challenge-body">
         <p>
@@ -334,12 +406,12 @@ function ChallengeItem({ challenge, progress, now, busy, feedback, onJoin }: Cha
             ? 'Counts each new trail stop check-in. Start a trail above, open it, and check in at its stops.'
             : 'Counts each simulated purchase made in Scan QR.'}
         </p>
-        <progress className="trails-progress" max={challenge.criteria.target} value={Math.min(count, challenge.criteria.target)} aria-label="Challenge progress" />
+        {ready && <progress className="trails-progress" max={challenge.criteria.target} value={Math.min(count, challenge.criteria.target)} aria-label="Challenge progress" />}
         <p className="trails-meta">Ends {formatDate(challenge.expiryMs)}</p>
         <p>Reward: <RewardText reward={challenge.reward} /></p>
         <FeedbackLine feedback={feedback} />
         {canJoin && (
-          <button type="button" className="trails-primary" disabled={busy} onClick={onJoin}>
+          <button type="button" className="trails-primary" disabled={busy || !ready} onClick={onJoin}>
             {busy ? 'Joining…' : 'Join challenge'}
           </button>
         )}

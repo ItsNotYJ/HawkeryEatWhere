@@ -1,7 +1,7 @@
 // Real Trails Streak Seam. Rewards imports this in place of its stub at merge.
 // It reads only the owner's dining streak record and never writes it.
 
-import { doc, getDoc } from 'firebase/firestore'
+import { doc, getDocFromServer } from 'firebase/firestore'
 import type { StreakSummary, TrailsStreakSeam } from '../../rewards/seams/trailsStreak'
 import { db } from '../../../lib/firestore'
 import { auth } from '../../../lib/firebase'
@@ -16,7 +16,7 @@ export const realTrailsStreakSeam: TrailsStreakSeam = {
     if (!db || !uid) {
       throw new Error('Dining streak is unavailable. Sign in and try again.')
     }
-    const snap = await getDoc(doc(db, 'users', uid, 'streak', 'dining'))
+    const snap = await getDocFromServer(doc(db, 'users', uid, 'streak', 'dining'))
     if (!snap.exists()) return { count: 0 }
     const data = snap.data()
     if (!Number.isInteger(data.count) || data.count < 0) {

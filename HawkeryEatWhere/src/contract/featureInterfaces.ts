@@ -71,6 +71,7 @@ export type AdvanceProgressResult = {
   completed: boolean,
   rewardGranted: ProgressReward,
   streakCount?: number,
+  stopPointsGranted?: number,
 }
 
 // --- The five trusted operations ---
