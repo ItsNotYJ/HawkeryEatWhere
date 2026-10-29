@@ -1,0 +1,188 @@
+classDiagram
+direction LR
+
+class AccountAccessUI {
+  <<boundary>>
+  +captureRegistration()
+  +captureSignIn()
+  +capturePasswordRecovery()
+  +showValidationFeedback()
+}
+
+class FirebaseAuthenticationGateway {
+  <<boundary>>
+  +register()
+  +authenticate()
+  +signOut()
+  +observeIdentity()
+  +requestPasswordReset()
+}
+
+class CentreDiscoveryUI {
+  <<boundary>>
+  +captureQuery()
+  +selectCategory()
+  +setRadius()
+  +filterAvailability()
+  +showDeviceOrFallbackOrigin()
+}
+
+class LocationDetailsUI {
+  <<boundary>>
+  +showLocationDetails()
+  +showClosureStatus()
+  +toggleFavourite()
+  +requestDirections()
+}
+
+class SourceAttributionUI {
+  <<boundary>>
+  +showPublisherTimestamp()
+  +showRetrievalTimestamp()
+  +showUnavailableState()
+}
+
+class DirectionsUI {
+  <<boundary>>
+  +capturePostalOrigin()
+  +selectRouteMode()
+  +showRouteGeometry()
+  +showRouteInstructions()
+}
+
+class PublicDataGateway {
+  <<boundary>>
+  +fetchCentres()
+  +fetchClosures()
+  +fetchGoWhereLocations()
+  +validateAndNormalize()
+}
+
+class OneMapRoutingGateway {
+  <<boundary>>
+  +requestRoute()
+  +returnRoutePoints()
+  +returnDistanceAndDuration()
+}
+
+class MapTileGateway {
+  <<boundary>>
+  +loadOneMapTiles()
+  +showAttribution()
+}
+
+class PostalGeocodingGateway {
+  <<boundary>>
+  +resolveSingaporePostalCode()
+}
+
+class DeviceLocationGateway {
+  <<boundary>>
+  +requestPermission()
+  +getCurrentLocation()
+  +startTransientWatch()
+  +stopTransientWatch()
+}
+
+class DeviceCameraGateway {
+  <<boundary>>
+  +startScanner()
+  +decodePayload()
+  +stopScanner()
+  +showPermissionError()
+}
+
+class PurchaseUI {
+  <<boundary>>
+  +showMerchant()
+  +captureAmount()
+  +captureAllocation()
+  +confirmPurchase()
+  +showReceipt()
+}
+
+class CDCWalletUI {
+  <<boundary>>
+  +captureLinkConsent()
+  +showCategoryBalances()
+  +filterWalletHistory()
+  +confirmUnlink()
+}
+
+class GeneralWalletUI {
+  <<boundary>>
+  +showTransactions()
+  +filterTransactions()
+  +showSavedReceipt()
+  +selectDefaultMethod()
+}
+
+class CdcAuthorizationUI {
+  <<boundary>>
+  +showAuthorizationQr()
+  +showRemainingLifetime()
+  +cancelAuthorization()
+  +replaceAuthorization()
+}
+
+class RewardAuthorizationUI {
+  <<boundary>>
+  +showVoucherQr()
+  +showRemainingLifetime()
+  +cancelAuthorization()
+  +replaceAuthorization()
+}
+
+class MerchantRedemptionUI {
+  <<boundary>>
+  +scanOrEnterAuthorization()
+  +showRedemptionPreview()
+  +confirmRedemption()
+  +showAuthoritativeResult()
+}
+
+class LoyaltyRewardsUI {
+  <<boundary>>
+  +showPointsAndTier()
+  +showPointHistory()
+  +showChallengesAndBadges()
+  +showRewardCatalogue()
+}
+
+class HawkerTrailsUI {
+  <<boundary>>
+  +showTrailCatalogue()
+  +showTrailProgress()
+  +captureCheckIn()
+  +pauseResumeOrAbandon()
+}
+
+class FavouritesUI {
+  <<boundary>>
+  +showFavourites()
+  +showUnresolvedLocation()
+  +removeFavourite()
+}
+
+class FirestoreReadGateway {
+  <<boundary>>
+  +readOwnerScopedData()
+  +writeProfile()
+  +writeFavourite()
+  +writePaymentPreference()
+}
+
+CentreDiscoveryUI --> LocationDetailsUI : opens
+LocationDetailsUI --> SourceAttributionUI : presents
+LocationDetailsUI --> DirectionsUI : requests
+DirectionsUI --> OneMapRoutingGateway : reads route
+DirectionsUI --> PostalGeocodingGateway : resolves origin
+CentreDiscoveryUI --> MapTileGateway : displays map
+CentreDiscoveryUI --> DeviceLocationGateway : obtains origin
+CentreDiscoveryUI --> PublicDataGateway : loads locations
+PurchaseUI --> DeviceCameraGateway : scans merchant
+CDCWalletUI --> CdcAuthorizationUI : creates authorization
+LoyaltyRewardsUI --> RewardAuthorizationUI : creates authorization
+MerchantRedemptionUI --> DeviceCameraGateway : scans authorization
+GeneralWalletUI --> FirestoreReadGateway : reads history
+FavouritesUI --> FirestoreReadGateway : reads references
