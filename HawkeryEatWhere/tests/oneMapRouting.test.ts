@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { createOneMapRouter, decodeRouteGeometry, parseOneMapRoute } from '../functions/src/oneMapRouting'
+import { createOneMapRouter, decodeRouteGeometry, parseOneMapRoute, parseOneMapTransitRoute } from '../functions/src/oneMapRouting'
 import { isRouteRequest } from '../src/lib/routing'
 
 // Official OneMap walking example, with no credentials or personal coordinates.
@@ -15,7 +15,8 @@ const result = () => new Response(JSON.stringify(sample))
 
 test('validates Singapore inputs and supported modes', () => {
   expect(isRouteRequest(request)).toBe(true)
-  for (const input of [null, {}, { ...request, mode: 'pt' }, { ...request, start: { latitude: NaN, longitude: 103.8 } }, { ...request, end: { latitude: '1.3', longitude: 103.8 } }, { ...request, end: { latitude: 52, longitude: 0 } }]) {
+  expect(isRouteRequest({ ...request, mode: 'pt' })).toBe(true)
+  for (const input of [null, {}, { ...request, mode: 'ferry' }, { ...request, start: { latitude: NaN, longitude: 103.8 } }, { ...request, end: { latitude: '1.3', longitude: 103.8 } }, { ...request, end: { latitude: 52, longitude: 0 } }]) {
     expect(isRouteRequest(input)).toBe(false)
   }
 })
@@ -69,4 +70,43 @@ test('callable rejects signed out requests and invalid inputs before token acces
   const { getOneMapRoute } = await import('../functions/src/routing')
   await expect(getOneMapRoute.run({ data: request } as never)).rejects.toMatchObject({ code: 'unauthenticated' })
   await expect(getOneMapRoute.run({ data: { ...request, mode: 'bad' }, auth: { uid: 'test-user' } } as never)).rejects.toMatchObject({ code: 'invalid-argument' })
+})
+
+
+const transitSample = () => ({ plan: { itineraries: [{ duration: 120, legs: [
+  { distance: 5, mode: 'WALK', route: '', from: { lat: 1.3195, lon: 103.84214 }, to: { name: 'Bus stop' }, legGeometry: { points: sample.route_geometry } },
+  { distance: 50, mode: 'BUS', route: '199', from: { lat: 1.3195, lon: 103.84218 }, to: { name: 'Destination' }, legGeometry: { points: sample.route_geometry } },
+] }] } })
+
+test('parses public transport itinerary geometry and bounded leg instructions', () => {
+  const route = parseOneMapTransitRoute(transitSample())
+  expect(route.points).toHaveLength(4)
+  expect(route.distance).toBe(55)
+  expect(route.duration).toBe(120)
+  expect(route.steps.map(step => step.instruction)).toEqual(['Walk to Bus stop', 'Bus 199 to Destination'])
+  expect(() => parseOneMapTransitRoute({ plan: { itineraries: [] } })).toThrow('no_route')
+  expect(() => parseOneMapTransitRoute({ error: 'private upstream detail' })).toThrow('no_route')
+  const invalid = transitSample()
+  invalid.plan.itineraries[0].legs[0].distance = -1
+  expect(() => parseOneMapTransitRoute(invalid)).toThrow('invalid_data')
+  invalid.plan.itineraries[0].legs[0].distance = 5
+  invalid.plan.itineraries[0].legs[0].legGeometry.points = 'invalid'
+  expect(() => parseOneMapTransitRoute(invalid)).toThrow('invalid_data')
+})
+
+test('transit requests use Singapore departure time and keep tokens server side', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-10-28T16:05:06Z'))
+  try {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(token()).mockResolvedValueOnce(new Response(JSON.stringify(transitSample())))
+    const route = await createOneMapRouter(credentials, fetcher)({ ...request, mode: 'pt' })
+    expect(route.distance).toBe(55)
+    const url = new URL(String(fetcher.mock.calls[1][0]))
+    expect(url.searchParams.get('routeType')).toBe('pt')
+    expect(url.searchParams.get('mode')).toBe('TRANSIT')
+    expect(url.searchParams.get('date')).toBe('10-29-2026')
+    expect(url.searchParams.get('time')).toBe('00:05:06')
+    expect(url.searchParams.get('numItineraries')).toBe('1')
+    expect(url.searchParams.has('token')).toBe(false)
+  } finally { vi.useRealTimers() }
 })

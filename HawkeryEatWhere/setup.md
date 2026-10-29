@@ -9,7 +9,19 @@ npm install
 npm run dev
 ```
 
-Copy the Web app configuration into `.env.local`. Vite reads `VITE_` variables at startup, so restart the dev server after changing them. Firebase exports `auth` and `db` as `null` until valid settings are present.
+Copy `.env.example` to `.env.development.local` and fill in the Web app configuration. Vite reads `VITE_` variables at startup, so restart the dev server after changing them. Firebase exports `auth` and `db` as `null` until valid settings are present. Use `.env.development.local` rather than `.env.local`, because Vite also loads `.env.local` during tests and its flags break tests that expect the defaults.
+
+### Local emulators
+
+Set `VITE_USE_EMULATORS=true` to run the app against local Firebase emulators. They use this checkout's Firestore Rules and Functions, so new backend work can be tried before anything is deployed. The app switches to the `demo-hawkeryeatwhere` project, and Firebase refuses any call from a `demo-` project to a real one. Accounts and data are throwaway and disappear when the emulators stop. Run these in two terminals.
+
+```sh
+npm --prefix functions run build
+npx firebase emulators:start --only auth,firestore,functions --project demo-hawkeryeatwhere
+npm run dev
+```
+
+Rebuild Functions after changing them. The emulator UI at http://127.0.0.1:4000 shows the stored records. Directions need OneMap secrets and do not work in emulator mode.
 
 ## Useful commands
 
@@ -158,7 +170,7 @@ Each category has its own suggestion action. Supermarket and budget meal suggest
 
 ## OneMap directions
 
-Directions now open inside Search instead of handing off to Google Maps. This is an intentional user requested change to FR DIS 11 and UC 06. Scheduled closure warnings remain before the planner opens. Walking, cycling and driving use the official OneMap routing API, https://www.onemap.gov.sg/apidocs/routing. Public transport, voice guidance and live position tracking are outside this implementation.
+Directions now open inside Search instead of handing off to Google Maps. This is an intentional user requested change to FR DIS 11 and UC 06. Scheduled closure warnings remain before the planner opens. Walking, cycling and driving use the official OneMap routing API, https://www.onemap.gov.sg/apidocs/routing. The Trails mini map additionally offers public transport routing. Voice guidance and live position tracking remain outside this implementation.
 
 The authenticated Firebase callable getOneMapRoute owns token generation and expiry handling. The client uses the same default Firebase Functions region as existing callables. It does not depend on the simulated payment service flag. NEA and GoWhere destinations both use normalized latitude and longitude. Route coordinates are sent to OneMap for calculation. Route results live only in planner memory and are discarded on close. Existing search device location caching remains scoped to the signed in browser session. The routing adapter does not store coordinates in Firestore or application logs.
 
@@ -186,6 +198,45 @@ The supplied loading, success and failure JSON animations live under src/feature
 
 Deploy commitSimulatedPurchase and redeemCdcQr after building Functions to apply the shared points rate and purchase cap to both payment paths. Frontend changes alone do not update deployed Functions. Local tests use the existing demo emulator project and do not change live accounts.
 
+
+## Hawker Trails, challenges and streaks
+
+The Trails tab lists the seeded trails in `src/features/trails/trailSeed.ts` and challenges in `challengeSeed.ts`. Users can filter trails, open details with a stops map, and start, pause, resume, abandon and check in through `advanceChallengeTrailProgress`. Trail history, challenge progress, earned badges and the dining streak are owner reads of `users/{uid}/userTrails`, `challengeProgress`, `badges` and `streak/dining`. Rules deny every client write to those paths.
+
+A check in asks for device location only when the user taps the stop button and waits up to 20 seconds. The browser decides whether the device is within the stop radius and sends only that result. Coordinates are never stored or sent. The Function trusts that result in this prototype.
+
+Each newly recorded check in also counts as a centre visit challenge activity and a dining streak activity. Every committed simulated purchase, including a CDC QR redemption, runs the trails purchase hook inside the same transaction. It completes a matching qualifying stop of the active trail, advances purchase challenges and advances the dining streak. Stop points and challenge bonuses are added in that same transaction. Each trail stop pays once, including across abandonment and restart. The card point total is the sum of stop awards, not an additional completion bonus.
+
+The trail mini map defaults to walking and offers Public transport and Car. It fits all checkpoints and returned route geometry after its modal becomes visible, and refits after resizing. Public OneMap tiles need no token. Routes use the existing authenticated getOneMapRoute callable and its server owned OneMap secrets. Each public transport section uses the current Singapore departure date and time, not an assumed timetable after eating at earlier stops. Unavailable sections remain labelled unavailable without drawing fabricated routes. A single checkpoint needs no routing request. Source attribution and the OneMap logo appear below the map.
+
+Start, Pause, Resume and confirmed Abandon all call advanceChallengeTrailProgress. The authenticated Function writes users/{uid}/userTrails/{trailId} in a transaction. Start writes the active state and start time. Pause, Resume and Abandon save paused, active and abandoned states while retaining completed and rewarded stops. The frontend rereads the committed record. Confetti appears only after a successful start response. Pending controls show spinners and prevent duplicate actions. No protected trail state is written directly by the client.
+
+After adding public transport support, rebuild and redeploy getOneMapRoute with the frontend. The existing ONEMAP_EMAIL and ONEMAP_PASSWORD secrets must be configured for that Function. No new routing secrets, collection permissions or indexes are needed.
+
+Trails has Explore, Challenges, Badges and History views. Trail, challenge and badge reads have independent timeouts and error states. A failed section does not discard successful reads. Challenge definitions remain browsable while progress is unavailable, but joining is disabled until that progress loads. Dining streak reads require a server response.
+
+If progress reports access denied, check the deployed Firestore Rules for the exact Firebase project configured in your local environment. The owner must be allowed to read userTrails, challengeProgress, badges and streak records. An absent record is an empty state, not an access error. Do not loosen ownership or allow client writes to fix a deployment mismatch. Expired Firebase CLI credentials require firebase login with the reauth option before inspecting or deploying rules.
+
+The catalogue has 21 trails across eight compass regions, including two expired routes and the NTU CCDS N4 mock presentation stop. See [catalogue research and image prompts](src/features/trails/trailCatalogue.md). Stop locations are fixed verified catalogue destinations. They do not require the live discovery flag or a successful dataset refresh to render. Location sorting uses the nearest first stop only after permission is granted. Without permission or a successful fix, catalogue order remains unchanged. Device coordinates stay in memory.
+
+Stop rewards use 10, 20 or 30 base points for Easy, Moderate and Hard, plus five per started kilometre from the previous ordered stop. The first stop has no distance bonus. Travel distances are straight line estimates. The mock NTU stop is at 1.346176586042716, 103.6821610515534 with a 200 metre check in radius. Test indoor positioning on the actual presentation phone.
+
+Trails always calls the deployed Function, like Rewards. Deploy the frontend and the following Firebase Functions together after changing the catalogue or reward formula. Deploy the checked in Firestore Rules if the hosted project does not already have these owner read permissions.
+
+* advanceChallengeTrailProgress handles starting, pausing, resuming, abandoning, check ins, challenge joins, badges and streak progress.
+* commitSimulatedPurchase includes trail and challenge progress for normal simulated purchases.
+* redeemCdcQr includes the same progress hook for merchant CDC QR redemption.
+* redeemVoucherQr includes the same progress hook for reward voucher QR redemption.
+
+The purchase hooks are shared server code and are not separately deployable Functions. awardPoints and deductPoints are not called from the Trails client. No new Firestore collection permissions or indexes are required for stop awards. Protected client writes remain denied.
+
+```sh
+npm --prefix functions run build
+npx firebase deploy --project hawkeryeatwhere-sc2006 \
+  --only functions:advanceChallengeTrailProgress,functions:commitSimulatedPurchase,functions:redeemCdcQr,functions:redeemVoucherQr,firestore:rules
+```
+
+`VITE_USE_REAL_FUNCTIONS=false VITE_USE_REAL_CENTRE_DATA=false npm test` covers the trail rules, service failures, the streak seam and screen states. These flags prevent local live settings from changing tests that expect stub defaults. `npm run test:firestore` covers the Function, the purchase hook and the read rules in the emulators.
 
 ## Wallet payment preferences
 

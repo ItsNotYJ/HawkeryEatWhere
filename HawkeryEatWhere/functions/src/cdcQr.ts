@@ -3,6 +3,7 @@ import { getAuth } from 'firebase-admin/auth'
 import { getFirestore, Timestamp } from 'firebase-admin/firestore'
 import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/https'
 import { commitPurchase } from './qrpayment'
+import { trailsPurchaseHook } from './advanceChallengeTrailProgress'
 import { TRANSACTION_LIMIT_CENTS } from '../../src/features/qrpayment/money'
 import { merchantSeed } from '../../src/features/qrpayment/merchantSeed'
 import type { CdcCategory } from '../../src/features/qrpayment/cdcQrPayload'
@@ -90,12 +91,20 @@ export const redeemCdcQr = onCall(async request => {
       merchantId: category === 'supermarket' ? 'm1' : 'm2', amountCents: payment.amountCents,
       allocation: { generalCents: category === 'general' ? payment.amountCents : 0, supermarketCents: category === 'supermarket' ? payment.amountCents : 0, voucherCents: 0, otherCents: 0, cashCents: 0 },
     },
-  }, async (transaction, uid, _payload, transactionId) => {
+  }, async (transaction, uid, purchase, transactionId) => {
     const active = (await transaction.get(activeRef(uid))).data()
     if (active?.token !== ref.id || !['pending', 'scanned'].includes(active.status) || payment.expiresAt <= Date.now()) {
       throw new HttpsError('failed-precondition', 'QR code has expired, changed or already been redeemed.')
     }
-    return { apply: () => transaction.update(activeRef(uid), { status: 'redeemed', transactionId }) }
+    // A CDC QR purchase also advances trail, challenge and streak progress in the same commit.
+    const progress = await trailsPurchaseHook(transaction, uid, purchase, transactionId)
+    return {
+      ...progress,
+      apply: () => {
+        transaction.update(activeRef(uid), { status: 'redeemed', transactionId })
+        progress.apply()
+      },
+    }
   })
   // A concurrent successful commit must win over a failure notification.
   if (!outcome.ok && ['conflict', 'validation'].includes(outcome.error.kind)) {
