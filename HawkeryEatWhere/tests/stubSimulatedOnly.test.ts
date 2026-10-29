@@ -40,7 +40,7 @@ function assertSimulatedOnly(rec: UserRecord): void {
   expect(Number.isInteger(rec.pointsBalance)).toBe(true)
   // Nested transaction/receipt records only ever carry cents amounts, no currency,
   // card, or external-payment reference field.
-  const txnKeys = new Set(['transactionId', 'merchantId', 'amountCents', 'allocation', 'pointsEarned', 'merchantName', 'stallNumber', 'centreId', 'at', 'simulated', 'voucherId'])
+  const txnKeys = new Set(['transactionId', 'merchantId', 'amountCents', 'allocation', 'pointsEarned', 'merchantName', 'stallNumber', 'centreId', 'at', 'simulated', 'voucherId', 'pointsBalanceBefore', 'pointsBalanceAfter'])
   for (const t of [...rec.transactions, ...rec.receipts]) {
     for (const k of Object.keys(t)) expect(txnKeys.has(k)).toBe(true)
     for (const k of Object.keys(t.allocation)) expect(['generalCents', 'supermarketCents', 'voucherCents', 'otherCents', 'cashCents'].includes(k)).toBe(true)
@@ -66,8 +66,7 @@ test('every operation produces a record that keeps value only in simulated cents
       pointsArb,
       pointsArb,
       pointsArb,
-      fc.string({ minLength: 1, maxLength: 8 }),
-      async (purchase, award, deduct, redeem, step) => {
+      async (purchase, award, deduct, redeem) => {
         const store = seededStore()
         const ops = createStubOperations({ auth, store })
 
@@ -84,7 +83,10 @@ test('every operation produces a record that keeps value only in simulated cents
         await ops.redeemReward({ requestId: 'r4', payload: { rewardId: 'rw1', costPoints: redeem } })
         assertSimulatedOnly(store.get(uid)!)
 
-        await ops.advanceChallengeTrailProgress({ requestId: 'r5', payload: { challengeOrTrailId: 'c1', step } })
+        await ops.advanceChallengeTrailProgress({
+          requestId: 'r5',
+          payload: { event: { kind: 'trail_start', trailId: 'trail-classics' } },
+        })
         assertSimulatedOnly(store.get(uid)!)
       },
     ),

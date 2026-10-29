@@ -62,7 +62,7 @@ function ActivityDetails({ entry, voucher, onClose }: { entry: PointsEntry; vouc
     </dl>}
     {loading && <p role="status">Loading purchase receipt…</p>}
     {error && <div role="status"><p>{error}</p><button className="rewards-retry" type="button" onClick={() => { setLoading(true); setError(''); setAttempt(value => value + 1) }}>Retry receipt</button></div>}
-    {receipt && <PaymentReceipt receipt={receipt} onHome={onClose} returnLabel="Return to Points" />}
+    {receipt && <PaymentReceipt receipt={receipt} onHome={onClose} returnLabel="Return to Points" embedded />}
     {entry.source?.kind === 'voucher' && (voucher ? <section aria-label="Redeemed voucher details">
       <dl className="rewards-sheet-meta">
         {voucher.faceValueCents !== undefined && <div><dt>Voucher value</dt><dd>SGD {(voucher.faceValueCents / 100).toFixed(2)}</dd></div>}

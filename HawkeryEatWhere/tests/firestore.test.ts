@@ -142,6 +142,29 @@ test('rules enforce the 1 to 50 display name bound', async () => {
   await assertFails(setDoc(doc(empty, 'users', 'rule-empty'), { displayName: '', createdAt: serverTimestamp() }))
 })
 
+test('owners can read Trail progress while client writes remain denied', async () => {
+  const ownerId = 'trail-owner'
+  const owner = rules.authenticatedContext(ownerId).firestore()
+  const other = rules.authenticatedContext('trail-other').firestore()
+
+  await rules.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore()
+    await setDoc(doc(db, 'users', ownerId, 'userTrails', 'trail-classics'), { status: 'active' })
+    await setDoc(doc(db, 'users', ownerId, 'challengeProgress', 'challenge-weekend-feast'), { progress: 1 })
+    await setDoc(doc(db, 'users', ownerId, 'streak', 'dining'), { count: 1 })
+  })
+
+  for (const path of [
+    ['users', ownerId, 'userTrails', 'trail-classics'],
+    ['users', ownerId, 'challengeProgress', 'challenge-weekend-feast'],
+    ['users', ownerId, 'streak', 'dining'],
+  ] as const) {
+    await assertSucceeds(getDoc(doc(owner, ...path)))
+    await assertFails(getDoc(doc(other, ...path)))
+    await assertFails(setDoc(doc(owner, ...path), { status: 'tampered' }))
+  }
+})
+
 test('payment preferences persist per account and reject unsupported methods', async () => {
   await authService.signOutCurrentUser()
   const { user } = await authService.createAccountWithEmail('payment-preference@example.com', 'password123', 'Payment preference')

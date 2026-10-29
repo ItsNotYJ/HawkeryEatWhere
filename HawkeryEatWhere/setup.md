@@ -9,7 +9,19 @@ npm install
 npm run dev
 ```
 
-Copy the Web app configuration into `.env.local`. Vite reads `VITE_` variables at startup, so restart the dev server after changing them. Firebase exports `auth` and `db` as `null` until valid settings are present.
+Copy `.env.example` to `.env.development.local` and fill in the Web app configuration. Vite reads `VITE_` variables at startup, so restart the dev server after changing them. Firebase exports `auth` and `db` as `null` until valid settings are present. Use `.env.development.local` rather than `.env.local`, because Vite also loads `.env.local` during tests and its flags break tests that expect the defaults.
+
+### Local emulators
+
+Set `VITE_USE_EMULATORS=true` to run the app against local Firebase emulators. They use this checkout's Firestore Rules and Functions, so new backend work can be tried before anything is deployed. The app switches to the `demo-hawkeryeatwhere` project, and Firebase refuses any call from a `demo-` project to a real one. Accounts and data are throwaway and disappear when the emulators stop. Run these in two terminals.
+
+```sh
+npm --prefix functions run build
+npx firebase emulators:start --only auth,firestore,functions --project demo-hawkeryeatwhere
+npm run dev
+```
+
+Rebuild Functions after changing them. The emulator UI at http://127.0.0.1:4000 shows the stored records. Directions need OneMap secrets and do not work in emulator mode.
 
 ## Useful commands
 
@@ -158,7 +170,7 @@ Each category has its own suggestion action. Supermarket and budget meal suggest
 
 ## OneMap directions
 
-Directions now open inside Search instead of handing off to Google Maps. This is an intentional user requested change to FR DIS 11 and UC 06. Scheduled closure warnings remain before the planner opens. Walking, cycling and driving use the official OneMap routing API, https://www.onemap.gov.sg/apidocs/routing. Public transport, voice guidance and live position tracking are outside this implementation.
+Directions now open inside Search instead of handing off to Google Maps. This is an intentional user requested change to FR DIS 11 and UC 06. Scheduled closure warnings remain before the planner opens. Walking, cycling and driving use the official OneMap routing API, https://www.onemap.gov.sg/apidocs/routing. The Trails mini map additionally offers public transport routing. Voice guidance and live position tracking remain outside this implementation.
 
 The authenticated Firebase callable getOneMapRoute owns token generation and expiry handling. The client uses the same default Firebase Functions region as existing callables. It does not depend on the simulated payment service flag. NEA and GoWhere destinations both use normalized latitude and longitude. Route coordinates are sent to OneMap for calculation. Route results live only in planner memory and are discarded on close. Existing search device location caching remains scoped to the signed in browser session. The routing adapter does not store coordinates in Firestore or application logs.
 
@@ -186,6 +198,45 @@ The supplied loading, success and failure JSON animations live under src/feature
 
 Deploy commitSimulatedPurchase and redeemCdcQr after building Functions to apply the shared points rate and purchase cap to both payment paths. Frontend changes alone do not update deployed Functions. Local tests use the existing demo emulator project and do not change live accounts.
 
+
+## Hawker Trails, challenges and streaks
+
+The Trails tab lists the seeded trails in `src/features/trails/trailSeed.ts` and challenges in `challengeSeed.ts`. Users can filter trails, open details with a stops map, and start, pause, resume, abandon and check in through `advanceChallengeTrailProgress`. Trail history, challenge progress, earned badges and the dining streak are owner reads of `users/{uid}/userTrails`, `challengeProgress`, `badges` and `streak/dining`. Rules deny every client write to those paths.
+
+A check in asks for device location only when the user taps the stop button and waits up to 20 seconds. The browser decides whether the device is within the stop radius and sends only that result. Coordinates are never stored or sent. The Function trusts that result in this prototype.
+
+Each newly recorded check in also counts as a centre visit challenge activity and a dining streak activity. Every committed simulated purchase, including a CDC QR redemption, runs the trails purchase hook inside the same transaction. It completes a matching qualifying stop of the active trail, advances purchase challenges and advances the dining streak. Stop points and challenge bonuses are added in that same transaction. Each trail stop pays once, including across abandonment and restart. The card point total is the sum of stop awards, not an additional completion bonus.
+
+The trail mini map defaults to walking and offers Public transport and Car. It fits all checkpoints and returned route geometry after its modal becomes visible, and refits after resizing. Public OneMap tiles need no token. Routes use the existing authenticated getOneMapRoute callable and its server owned OneMap secrets. Each public transport section uses the current Singapore departure date and time, not an assumed timetable after eating at earlier stops. Unavailable sections remain labelled unavailable without drawing fabricated routes. A single checkpoint needs no routing request. Source attribution and the OneMap logo appear below the map.
+
+Start, Pause, Resume and confirmed Abandon all call advanceChallengeTrailProgress. The authenticated Function writes users/{uid}/userTrails/{trailId} in a transaction. Start writes the active state and start time. Pause, Resume and Abandon save paused, active and abandoned states while retaining completed and rewarded stops. The frontend rereads the committed record. Confetti appears only after a successful start response. Pending controls show spinners and prevent duplicate actions. No protected trail state is written directly by the client.
+
+After adding public transport support, rebuild and redeploy getOneMapRoute with the frontend. The existing ONEMAP_EMAIL and ONEMAP_PASSWORD secrets must be configured for that Function. No new routing secrets, collection permissions or indexes are needed.
+
+Trails has Explore, Challenges, Badges and History views. Trail, challenge and badge reads have independent timeouts and error states. A failed section does not discard successful reads. Challenge definitions remain browsable while progress is unavailable, but joining is disabled until that progress loads. Dining streak reads require a server response.
+
+If progress reports access denied, check the deployed Firestore Rules for the exact Firebase project configured in your local environment. The owner must be allowed to read userTrails, challengeProgress, badges and streak records. An absent record is an empty state, not an access error. Do not loosen ownership or allow client writes to fix a deployment mismatch. Expired Firebase CLI credentials require firebase login with the reauth option before inspecting or deploying rules.
+
+The catalogue has 21 trails across eight compass regions, including two expired routes and the NTU CCDS N4 mock presentation stop. See [catalogue research and image prompts](src/features/trails/trailCatalogue.md). Stop locations are fixed verified catalogue destinations. They do not require the live discovery flag or a successful dataset refresh to render. Location sorting uses the nearest first stop only after permission is granted. Without permission or a successful fix, catalogue order remains unchanged. Device coordinates stay in memory.
+
+Stop rewards use 10, 20 or 30 base points for Easy, Moderate and Hard, plus five per started kilometre from the previous ordered stop. The first stop has no distance bonus. Travel distances are straight line estimates. The mock NTU stop is at 1.346176586042716, 103.6821610515534 with a 200 metre check in radius. Test indoor positioning on the actual presentation phone.
+
+Trails always calls the deployed Function, like Rewards. Deploy the frontend and the following Firebase Functions together after changing the catalogue or reward formula. Deploy the checked in Firestore Rules if the hosted project does not already have these owner read permissions.
+
+* advanceChallengeTrailProgress handles starting, pausing, resuming, abandoning, check ins, challenge joins, badges and streak progress.
+* commitSimulatedPurchase includes trail and challenge progress for normal simulated purchases.
+* redeemCdcQr includes the same progress hook for merchant CDC QR redemption.
+* redeemVoucherQr includes the same progress hook for reward voucher QR redemption.
+
+The purchase hooks are shared server code and are not separately deployable Functions. awardPoints and deductPoints are not called from the Trails client. No new Firestore collection permissions or indexes are required for stop awards. Protected client writes remain denied.
+
+```sh
+npm --prefix functions run build
+npx firebase deploy --project hawkeryeatwhere-sc2006 \
+  --only functions:advanceChallengeTrailProgress,functions:commitSimulatedPurchase,functions:redeemCdcQr,functions:redeemVoucherQr,firestore:rules
+```
+
+`VITE_USE_REAL_FUNCTIONS=false VITE_USE_REAL_CENTRE_DATA=false npm test` covers the trail rules, service failures, the streak seam and screen states. These flags prevent local live settings from changing tests that expect stub defaults. `npm run test:firestore` covers the Function, the purchase hook and the read rules in the emulators.
 
 ## Wallet payment preferences
 
@@ -246,3 +297,43 @@ Membership uses the sum of positive points events in the current Singapore calen
 The annual query starts at midnight on 1 January Singapore time and ends before midnight on the following 1 January. It uses the existing point event timestamp index and owner read rules. No Function deployment, schema migration or client points write is needed for this calculation. Existing totals may change because balances and incomplete counters no longer stand in for recorded yearly earnings. Historical credits without a point event cannot be reconstructed safely. The current implementation reads one owner year of events, replace it with a trusted aggregate if annual activity becomes large. Publish the frontend and the discovery endpoint to release these changes together.
 
 Favourite location cards explicitly align their contents to the top and prevent thumbnails from shrinking. Images meet the inner top border and keep the same aspect ratio across the row. Text keeps 12 pixel padding, with spare height below shorter content rather than above the image.
+
+
+## Reward voucher payment setup
+
+General reward vouchers now apply at merchant checkout. Supermarket reward vouchers are redeemed through a three minute QR authorization in Rewards Wallet and confirmed in the admin Supermarket merchant mode. Both flows use trusted Functions and preserve single use. Use VITE_USE_REAL_FUNCTIONS set to true for persisted payment history and wallet integration. The existing admin account and cdcMerchant custom claim are reused.
+
+Build the Functions workspace and deploy commitSimulatedPurchase, redeemCdcQr, createVoucherQr, cancelVoucherQr, inspectVoucherQr and redeemVoucherQr together with the frontend release. No Firestore Rules deployment or existing voucher migration is required. Full behavior, acceptance scenarios and verification commands are documented in src/features/qrpayment/README.md.
+
+
+## Scan QR camera access
+
+Scan QR starts the rear camera on entry and has no Stop camera button or manual merchant input. Denied or unavailable camera access returns to Home with a Camera access required warning. An unanswered request follows the same path after twenty seconds. A later permission result cannot reopen a closed scanner or redirect another visit. Reentering Scan QR attempts camera access again.
+
+CDC wallet linking is opened explicitly from CDC Wallet, including for unlinked users. The legacy VITE_FORCE_CDC_LINK_PROMPT flag no longer opens an invitation over the scanner. Direct Wallet entry remains independent of camera permission. Admin merchant scanners retain their existing controls and manual payload input. This customer flow follows the camera unavailable exception in UC 18 and replaces the optional manual customer fallback at the user request.
+
+
+## Voucher QR deployment
+
+The QR authorization Function is exported as createVoucherQr, not createVoucher. From the HawkeryEatWhere directory, build Functions first. The following commands deploy the complete voucher QR flow, including creation, owner cancellation, merchant preview and merchant confirmation. Run them only when a deployment is intended.
+
+```sh
+npm --prefix functions run build
+npx firebase deploy --project hawkeryeatwhere-sc2006 --only functions:createVoucherQr,functions:cancelVoucherQr,functions:inspectVoucherQr,functions:redeemVoucherQr
+```
+
+Reward claiming now hides eligibility feedback after confirmation and shows a small spinner while the request is pending. Supermarket QR authorization stays inside the original voucher detail banner, including loading, retry, expiry and completion states. Checkout shows available general voucher counts, downward selector arrows and one remaining payable total.
+
+
+## QR transaction state deployment
+
+Deploy the updated frontend and the following Functions together for merchant review notifications and three minute supermarket reward QR expiry. CDC QR expiry remains one minute. The existing owner read Rules cover these status fields, so no Rules update is required.
+
+```sh
+npm --prefix functions run build
+npx firebase deploy --project hawkeryeatwhere-sc2006 --only functions:commitSimulatedPurchase,functions:inspectCdcQr,functions:cancelCdcQr,functions:redeemCdcQr,functions:unlinkHouseholdWallet,functions:createVoucherQr,functions:inspectVoucherQr,functions:cancelVoucherQr,functions:redeemVoucherQr
+```
+
+Payment status screens now use the normal transaction animations and stored receipts. Merchant inspection reports scanned without consuming value. Confirmation supplies success atomically with its receipt. Expired codes and disconnected listeners show an uncertain status and direct users to check records before retrying. In Brave or a content blocker, allow the app Firestore requests if the browser console reports ERR_BLOCKED_BY_CLIENT for Listen Channel. This browser error does not establish that a payment failed.
+
+Receipt points totals also require the updated commitSimulatedPurchase, redeemCdcQr and redeemVoucherQr Functions. They share the purchase commit code and now save pointsBalanceBefore and pointsBalanceAfter atomically with each receipt. Older persisted receipts use the existing purchase point event when available. No Rules or data migration is required. Embedded receipts use the containing banner close button.

@@ -10,6 +10,19 @@ import { createStubOperations, type UserRecord } from '../src/contract/stubs/stu
 const allocation = (generalCents = 0) => ({ generalCents, supermarketCents: 0, voucherCents: 0, otherCents: 0, cashCents: 0 })
 const seed = (): UserRecord => ({ walletGeneralCents: 10000, walletSupermarketCents: 10000, pointsBalance: 0, transactions: [], receipts: [], progress: [], vouchers: [{ voucherId: 'v1', rewardId: 'r1', costPoints: 10, valueCents: 100 }] })
 
+test('local receipts preserve points before and after a purchase across retries and later awards', async () => {
+  const store = new Map([['u1', { ...seed(), pointsBalance: 100 }]])
+  const ops = createStubOperations({ auth: { currentUser: { uid: 'u1' } }, store })
+  const input = { requestId: 'receipt-points', payload: { merchantId: 'm2', amountCents: 500, allocation: allocation(500) } }
+  const first = await ops.commitSimulatedPurchase(input)
+  expect(first.ok).toBe(true)
+  await ops.awardPoints({ requestId: 'later-award', payload: { points: 20, reason: 'Later award' } })
+  expect(await ops.commitSimulatedPurchase(input)).toEqual(first)
+  expect(store.get('u1')!.receipts).toHaveLength(1)
+  expect(store.get('u1')!.receipts[0]).toMatchObject({ pointsEarned: 7, pointsBalanceBefore: 100, pointsBalanceAfter: 107 })
+  expect(store.get('u1')!.pointsBalance).toBe(127)
+})
+
 test('Feature: scan-qr-payment, Property 1: Merchant resolution matches the seed', () => {
   fc.assert(fc.property(fc.string(), raw => {
     expect(resolveMerchant(decodeMerchantPayload(raw))?.qrPayload ?? null).toBe(merchantSeed.some(m => m.qrPayload === raw) ? raw : null)

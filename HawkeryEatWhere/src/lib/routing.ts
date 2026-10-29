@@ -1,6 +1,6 @@
 import type { Coordinates } from '../features/search/logic/distance'
 
-export type RouteMode = 'walk' | 'cycle' | 'drive'
+export type RouteMode = 'walk' | 'cycle' | 'drive' | 'pt'
 export type RouteRequest = { start: Coordinates; end: Coordinates; mode: RouteMode }
 export type RouteStep = { instruction: string; distance: number; location: Coordinates }
 export type DirectionsRoute = { points: [number, number][]; distance: number; duration: number; steps: RouteStep[] }
@@ -17,5 +17,5 @@ export function isRouteLocation(value: unknown): value is Coordinates {
 export function isRouteRequest(value: unknown): value is RouteRequest {
   if (!value || typeof value !== 'object') return false
   const request = value as RouteRequest
-  return isRouteLocation(request.start) && isRouteLocation(request.end) && ['walk', 'cycle', 'drive'].includes(request.mode)
+  return isRouteLocation(request.start) && isRouteLocation(request.end) && ['walk', 'cycle', 'drive', 'pt'].includes(request.mode)
 }

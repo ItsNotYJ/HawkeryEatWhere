@@ -131,7 +131,7 @@ test('a rejected catalogue reward reports service availability without claiming 
   fireEvent.click(screen.getByRole('button', { name: 'Redeem for 500 pts' }))
   await screen.findByRole('alert')
   expect(screen.getByRole('alert').textContent).toBe('This voucher is unavailable from the rewards service. Please try again later.')
-  expect(screen.getByText('You have enough Hawker Points for this reward.')).toBeTruthy()
+  expect(screen.queryByText('You have enough Hawker Points for this reward.')).toBeNull()
   expect(screen.queryByText('Shiok! It’s yours.')).toBeNull()
 })
 
@@ -145,4 +145,60 @@ test('tier follows annual earned points rather than current or peak spendable ba
   mocks.model = { ...empty, pointsBalance: 200, pointsEarnedYear: 3500 }
   view.rerender(<RewardsScreen />)
   expect(screen.getByRole('img', { name: 'Platinum membership' })).toBeTruthy()
+})
+
+test('only an available supermarket voucher offers QR redemption in its details', async () => {
+  const vouchers = CATALOGUE.filter(reward => ['r_hew_5', 'r_fairprice_5'].includes(reward.id)).map(reward => ({ voucherId: reward.id, rewardId: reward.id, title: reward.title, faceValueCents: reward.faceValueCents, costPoints: reward.costPoints, issuedAt: Date.now(), expiresAt: Date.now() + 86400000, status: 'available' as const }))
+  mocks.model = { ...empty, vouchers }
+  render(<RewardsScreen initialSection="Wallet" />)
+  fireEvent.click(screen.getByRole('button', { name: /\$5 HawkeryEatWhere Voucher/ }))
+  expect(screen.queryByRole('button', { name: 'Redeem Voucher' })).toBeNull()
+  expect(screen.getByText('Apply this general voucher at merchant checkout.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Back to vouchers' }))
+  fireEvent.click(screen.getByRole('button', { name: /\$5 FairPrice Voucher/ }))
+  expect(screen.getByRole('button', { name: 'Redeem Voucher' })).toBeTruthy()
+})
+
+test.each(['used', 'expired'] as const)('a %s supermarket voucher has details without redemption', status => {
+  mocks.model = { ...empty, vouchers: [{ voucherId: 'inactive', rewardId: 'r_fairprice_5', title: '$5 FairPrice Voucher', faceValueCents: 500, costPoints: 500, issuedAt: Date.now(), expiresAt: status === 'expired' ? 1 : Date.now() + 86400000, status }] }
+  render(<RewardsScreen initialSection="Wallet" />)
+  fireEvent.click(screen.getByRole('button', { name: /\$5 FairPrice Voucher/ }))
+  expect(screen.queryByRole('button', { name: 'Redeem Voucher' })).toBeNull()
+})
+
+
+test('redemption hides eligibility feedback and shows a button spinner until the request settles', async () => {
+  let finish: (value: unknown) => void = () => {}
+  mocks.redeem.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const view = render(<RewardsScreen initialRewardId="r_hew_2" />)
+  expect(screen.getByText('You have enough Hawker Points for this reward.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Redeem for 200 pts' }))
+  const button = screen.getByRole('button', { name: 'Redeeming…' })
+  expect(button.hasAttribute('disabled')).toBe(true)
+  expect(button.getAttribute('aria-busy')).toBe('true')
+  expect(button.querySelector('.rewards-button-spinner')).toBeTruthy()
+  mocks.model = { ...empty, pointsBalance: 0 }
+  view.rerender(<RewardsScreen initialRewardId="r_hew_2" />)
+  expect(document.querySelector('.rewards-eligibility')).toBeNull()
+  await act(async () => finish({ ok: false, reason: 'conflict' }))
+  expect(screen.getByRole('alert').textContent).toContain('not have enough')
+  expect(document.querySelector('.rewards-button-spinner')).toBeNull()
+  expect(document.querySelector('.rewards-eligibility')).toBeNull()
+})
+
+
+test('an unexpected redemption failure clears its spinner and displays retry feedback', async () => {
+  mocks.redeem.mockRejectedValueOnce(new Error('offline'))
+  render(<RewardsScreen initialRewardId="r_hew_2" />)
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Redeem for 200 pts' })))
+  expect(screen.getByRole('alert').textContent).toContain('unavailable right now')
+  expect(screen.getByRole('button', { name: 'Redeem for 200 pts' }).hasAttribute('disabled')).toBe(false)
+  expect(document.querySelector('.rewards-button-spinner')).toBeNull()
+})
+
+test('points expiry text explains the membership icon while keeping the annual expiry date', () => {
+  render(<RewardsScreen />)
+  expect(screen.getByText('Points expire on 31 December each year. Tap on Membership Icon to view other tiers.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'View membership tiers' }))
+  expect(screen.getByRole('dialog', { name: 'Your membership tiers' })).toBeTruthy()
 })

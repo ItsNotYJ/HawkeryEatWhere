@@ -6,9 +6,8 @@ import type { PointsEntry } from '../src/features/rewards/rewardsData'
 const mocks = vi.hoisted(() => ({ receipt: vi.fn() }))
 vi.mock('../src/lib/firebase', () => ({ auth: { currentUser: { uid: 'history-owner' } } }))
 vi.mock('../src/features/qrpayment/transactionService', () => ({ readPersistedReceipt: mocks.receipt }))
-vi.mock('../src/features/qrpayment/PaymentReceipt', () => ({ default: ({ receipt, onHome }: { receipt: { merchantName: string }; onHome: () => void }) => <><p>{receipt.merchantName}</p><button onClick={onHome}>Return to Points</button></> }))
 const purchase: PointsEntry = { id: 'event123', reason: 'Purchase at Uncle Lim Chicken Rice', delta: 15, at: Date.now(), source: { kind: 'purchase', id: 'receipt123' }, balanceAfter: 100 }
-beforeEach(() => { mocks.receipt.mockReset().mockResolvedValue({ merchantName: 'Uncle Lim Chicken Rice' }) })
+beforeEach(() => { mocks.receipt.mockReset().mockResolvedValue({ transactionId: 'receipt123', merchantName: 'Uncle Lim Chicken Rice', at: Date.now(), amountCents: 1000, allocation: { generalCents: 0, supermarketCents: 0, voucherCents: 0, otherCents: 1000, cashCents: 0 }, cdcAppliedCents: 0, voucherAppliedCents: 0, pointsEarned: 15, pointsBalanceBefore: 85, pointsBalanceAfter: 100 }) })
 afterEach(cleanup)
 
 test('purchase activity opens the authenticated owner receipt and returns to its history', async () => {
@@ -22,7 +21,10 @@ test('purchase activity opens the authenticated owner receipt and returns to its
   expect(screen.queryByText('100 pts')).toBeNull()
   expect(screen.queryByText('Date, Singapore time')).toBeNull()
   expect(screen.queryByText('Points', { exact: true })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Return to Points' }))
+  expect(screen.queryByRole('button', { name: 'Return to Points' })).toBeNull()
+  expect(screen.getByText('85 + 15 = 100')).toBeTruthy()
+  expect(screen.getByRole('dialog').querySelectorAll('button')).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Back to Points' }))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(document.activeElement).toBe(row)
 })

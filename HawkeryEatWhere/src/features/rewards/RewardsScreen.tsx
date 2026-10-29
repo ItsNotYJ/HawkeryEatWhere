@@ -8,6 +8,7 @@ import {
   tierFor,
   type Reward,
   type VoucherStatus,
+  type WalletVoucher,
 } from './rewardsData'
 import {
   getModel,
@@ -17,6 +18,7 @@ import {
   subscribe,
   type RedeemOutcome,
 } from './rewardsStore'
+import VoucherDetails from './VoucherDetails'
 import VoucherArtwork from './VoucherArtwork'
 import TierIcon from './TierIcon'
 import PointsHistory from './PointsHistory'
@@ -86,7 +88,7 @@ function RewardsScreen({ initialSection = 'Vouchers', initialRewardId }: { initi
         </div>
       )}
 
-<p className="rewards-expiry">Spendable points expire on 31 December each year. All rewards are simulated.</p>
+<p className="rewards-expiry">Points expire on 31 December each year. Tap on Membership Icon to view other tiers.</p>
 
       {/* Section tabs. */}
       <nav className="rewards-tabs" aria-label="Rewards sections">
@@ -196,9 +198,10 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
 
   async function onRedeem() {
     setBusy(true)
-    const outcome = await redeemReward(reward)
-    setResult(outcome)
-    setBusy(false)
+    setResult(null)
+    try { setResult(await redeemReward(reward)) }
+    catch { setResult({ ok: false, reason: 'internal' }) }
+    finally { setBusy(false) }
   }
 
   // Rendered through a portal to document.body, so the sheet escapes the animated
@@ -261,7 +264,7 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
             </dl>
 
             {/* Eligibility result (UC-26 steps 4-5). */}
-            <p
+            {!busy && !result && <p
               className={`rewards-eligibility rewards-eligibility--${
                 canRedeem ? 'ok' : 'blocked'
               }`}
@@ -273,7 +276,7 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
                   : affordable
                     ? 'You have enough Hawker Points for this reward.'
                     : `You need ${formatPoints(reward.costPoints - model.pointsBalance)} more points.`}
-            </p>
+            </p>}
 
             {result && !result.ok && result.reason !== 'guest' && (
               <p className="rewards-error" role="alert">
@@ -285,8 +288,10 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
               type="button"
               className="rewards-primary"
               disabled={busy}
+              aria-busy={busy}
               onClick={onRedeem}
             >
+              {busy && <span className="rewards-button-spinner" aria-hidden="true" />}
               {busy ? 'Redeeming…' : `Redeem for ${formatPoints(reward.costPoints)} pts`}
             </button>}
           </>
@@ -301,6 +306,7 @@ function RewardSheet({ reward, onClose }: { reward: Reward; onClose: () => void 
 const WALLET_FILTERS: readonly ('all' | VoucherStatus)[] = ['all', 'available', 'used', 'expired']
 
 function WalletView() {
+  const [selected, setSelected] = useState<WalletVoucher | null>(null)
   const model = useSyncExternalStore(subscribe, getModel)
   const [status, setStatus] = useState<(typeof WALLET_FILTERS)[number]>('all')
 
@@ -311,6 +317,7 @@ function WalletView() {
 
   return (
     <section aria-label="Reward wallet">
+      {selected && <VoucherDetails key={selected.voucherId} voucher={selected} onClose={() => setSelected(null)} onUsed={() => void retryRewards()} />}
       <div className="rewards-filters" role="tablist" aria-label="Filter vouchers by status">
         {WALLET_FILTERS.map((f) => (
           <button
@@ -336,7 +343,7 @@ function WalletView() {
         <ul className="rewards-list">
           {vouchers.map((v) => (
             <li key={v.voucherId}>
-              <div className={`voucher-card voucher-card--${v.status}`}>
+              <button type="button" className={`voucher-card voucher-card--${v.status}`} onClick={() => setSelected(v)}>
                 <VoucherArtwork rewardId={v.rewardId} valueCents={v.faceValueCents} compact /><div className="voucher-card-main">
                   <span className="voucher-card-title">{v.title}</span>
                   {v.faceValueCents !== undefined && (
@@ -353,7 +360,7 @@ function WalletView() {
                 <span className={`voucher-status voucher-status--${v.status}`}>
                   {v.status[0].toUpperCase() + v.status.slice(1)}
                 </span>
-              </div>
+              </button>
             </li>
           ))}
         </ul>

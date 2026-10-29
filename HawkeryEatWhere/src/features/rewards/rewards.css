@@ -703,3 +703,18 @@
 .membership-tiers-hint { margin-bottom: 0; text-align: center; }
 @keyframes tiers-enter { from { transform: translateY(-24px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .membership-tiers-banner { animation: none; } }
+
+button.voucher-card { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+
+
+.voucher-qr-banner { margin-bottom: var(--space-4); padding: var(--space-4); border: 1px solid var(--color-clay); border-radius: var(--space-4); background: var(--color-cream); }
+.voucher-qr-banner h3 { margin: 0 36px var(--space-3) 0; font-size: 1.125rem; }
+.voucher-qr-banner .qr-generate-code { margin-bottom: 0; }
+.rewards-button-spinner { display: inline-block; width: 16px; height: 16px; margin-right: 8px; vertical-align: middle; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: rewards-button-spin 700ms linear infinite; }
+@keyframes rewards-button-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rewards-button-spinner { animation: none; } }
+
+.voucher-qr-banner .qr-payment-progress { min-height: 0; padding: var(--space-4) 0; }
+.voucher-qr-banner .qr-payment-animation { width: min(180px, 100%); }
+.voucher-qr-banner .qr-payment-progress > button { margin-top: var(--space-3); }
+.voucher-qr-banner .qrpayment-screen { min-height: 0; padding: 0; }

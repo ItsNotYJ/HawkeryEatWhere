@@ -13,7 +13,7 @@ import { readDefaultPaymentMethod, saveDefaultPaymentMethod } from './paymentPre
 import type { PaymentMethod } from './paymentMethods'
 import './qrpayment.css'
 
-function QRPaymentScreen({ onBack, initialMode = 'pay' }: { onBack?: () => void; initialMode?: 'pay' | 'wallet' }) {
+function QRPaymentScreen({ onBack, initialMode = 'pay' }: { onBack?: (warning?: string) => void; initialMode?: 'pay' | 'wallet' }) {
   const uid = auth?.currentUser?.uid ?? ''
   const [mode, setMode] = useState<'pay' | 'generate' | 'wallet' | 'receipt' | 'link'>(initialMode)
   const [wallet, setWallet] = useState<CdcWallet | null>(null)
@@ -31,11 +31,6 @@ function QRPaymentScreen({ onBack, initialMode = 'pay' }: { onBack?: () => void;
   const [receipt, setReceipt] = useState<DigitalReceipt | null>(null)
   const [loading, setLoading] = useState(false)
   const [walletLoaded, setWalletLoaded] = useState(false)
-  const [linkPromptDismissed, setLinkPromptDismissed] = useState(() => {
-    if (import.meta.env.VITE_FORCE_CDC_LINK_PROMPT === 'true') return false
-    try { return localStorage.getItem(`hew-cdc-link-dismissed-${uid}`) === 'true' }
-    catch { return false }
-  })
   const [error, setError] = useState('')
   const [receiptId, setReceiptId] = useState('')
   const [receiptLoading, setReceiptLoading] = useState(false)
@@ -88,7 +83,6 @@ function QRPaymentScreen({ onBack, initialMode = 'pay' }: { onBack?: () => void;
     try {
       const current = await readWallet(uid)
       setWallet(current); setWalletLoaded(true)
-      if (!current) setLinkPromptDismissed(true)
       return current
     } catch {
       setWallet(null); setWalletLoaded(false)
@@ -99,19 +93,17 @@ function QRPaymentScreen({ onBack, initialMode = 'pay' }: { onBack?: () => void;
     const result = await unlinkHouseholdWallet()
     if (!result.ok) throw new Error('Wallet unlink failed')
     setWallet(null); setEvents([]); setWalletLoaded(true)
-    setLinkPromptDismissed(true)
     try { localStorage.setItem(`hew-cdc-link-dismissed-${uid}`, 'true') }
     catch { /* Storage may be disabled by browser privacy settings. */ }
   }
   const handleLinked = useCallback((linkedWallet: CdcWallet) => { setWallet(linkedWallet); setMode('link') }, [])
-  const finishLink = useCallback(() => { setLinkPromptDismissed(true); setMode(initialMode); void refresh() }, [refresh, initialMode])
+  const finishLink = useCallback(() => { setMode(initialMode); void refresh() }, [refresh, initialMode])
   function dismissLink() {
     try { localStorage.setItem(`hew-cdc-link-dismissed-${uid}`, 'true') }
     catch { /* Storage may be disabled by browser privacy settings. */ }
-    setLinkPromptDismissed(true)
     setMode(initialMode)
   }
-  if (mode === 'link' || (mode === 'pay' && walletLoaded && !wallet && !linkPromptDismissed)) {
+  if (mode === 'link') {
     return <LinkCdcWallet returnToWallet={initialMode === 'wallet'} onLinked={handleLinked} onDone={finishLink} onCancel={dismissLink} />
   }
   if (mode === 'receipt') {
@@ -123,7 +115,7 @@ function QRPaymentScreen({ onBack, initialMode = 'pay' }: { onBack?: () => void;
   return <div className="qrpayment-screen qrpayment-fullscreen">
     <ErrorPopup message={error} onDismiss={() => setError('')} />
     <button className="qr-back" type="button" aria-label="Close scanner and return to Home" onClick={() => onBack?.()}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg></button>
-    <ScanAndPay defaultPaymentMethod={defaultPaymentMethod} fullScreen wallet={wallet} refreshWallet={refreshPaymentWallet} enabled onCommitted={async id => { setReceiptFromWallet(false); setMode('receipt'); await openReceipt(id) }} />
+    <ScanAndPay onCameraUnavailable={() => onBack?.("Scan QR requires access to your device’s camera to work. Allow camera access in your browser settings, then try again.")} defaultPaymentMethod={defaultPaymentMethod} fullScreen wallet={wallet} refreshWallet={refreshPaymentWallet} enabled onCommitted={async id => { setReceiptFromWallet(false); setMode('receipt'); await openReceipt(id) }} />
     <button className="qr-wallet-launch" type="button" aria-label="CDC Wallet" title="CDC Wallet" onClick={() => { setMode('wallet'); void refresh() }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7H5a2 2 0 0 1 0-4h13v4M3 5v14a2 2 0 0 0 2 2h15V7M20 11h-6v6h6M16 14h1" /></svg></button>
   </div>
 }

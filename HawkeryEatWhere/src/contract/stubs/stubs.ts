@@ -43,9 +43,11 @@ type Transaction = {
   simulated?: true
   voucherId?: string
   pointsEarned: number
+  pointsBalanceBefore?: number
+  pointsBalanceAfter?: number
 }
 type Voucher = { voucherId: string; rewardId: string; costPoints: number; valueCents?: number; used?: boolean; expiry?: number }
-type Progress = { progressId: string; challengeOrTrailId: string; step: string; completed: boolean }
+type Progress = { progressId: string; event: AdvanceProgressPayload['event']; completed: boolean }
 
 export type UserRecord = {
   walletLinked?: boolean
@@ -186,7 +188,7 @@ export function createStubOperations(deps: StubDeps = {}): CrossFeatureOperation
           draft.walletGeneralCents = nextGeneral
           draft.walletSupermarketCents = nextSupermarket
           draft.transactions.push(txn)
-          draft.receipts.push(txn)
+          draft.receipts.push({ ...txn, pointsBalanceBefore: draft.pointsBalance, pointsBalanceAfter: draft.pointsBalance + pointsEarned })
           draft.pointsBalance += pointsEarned
           if (voucher) voucher.used = true
           return {
@@ -242,14 +244,14 @@ export function createStubOperations(deps: StubDeps = {}): CrossFeatureOperation
         input,
         ['progress'],
         (_uid, draft) => {
-          const { challengeOrTrailId, step } = input.payload
-          if (typeof challengeOrTrailId !== 'string' || challengeOrTrailId.length === 0) {
+          const { event } = input.payload
+          if (!event || typeof event !== 'object') {
             return err<AdvanceProgressResult>('validation')
           }
           const progressId = `prg_${draft.progress.length + 1}`
-          const completed = step === 'final'
-          draft.progress.push({ progressId, challengeOrTrailId, step, completed })
-          return { ok: true, result: { progressId, completed } }
+          const completed = event.kind === 'stop_checkin' && event.withinRadius
+          draft.progress.push({ progressId, event, completed })
+          return { ok: true, result: { progressId, completed, rewardGranted: { kind: 'none' } } }
         },
       )
     },

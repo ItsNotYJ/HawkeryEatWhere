@@ -12,7 +12,7 @@ vi.mock('../src/features/rewards/rewardsStore', () => ({ subscribe: () => () => 
 vi.mock('../src/features/rewards/RewardsScreen', () => ({ default: ({ initialSection, initialRewardId }: { initialSection: string; initialRewardId?: string }) => <><h1>Rewards</h1><p>{initialSection}</p><p>{initialRewardId}</p></> }))
 vi.mock('../src/features/home/NearbyMap', () => ({ default: ({ onOpen }: { onOpen: () => void }) => <button onClick={() => onOpen()}>Open nearby map</button> }))
 vi.mock('../src/features/home/HomeFavourites', () => ({ default: ({ onViewAll, onCentre }: { onViewAll: () => void; onCentre: (id: string) => void }) => <><button onClick={onViewAll}>Favourite locations</button><button onClick={() => onCentre('nea_2')}>Saved Maxwell</button></> }))
-vi.mock('../src/features/qrpayment/QRPaymentScreen', () => ({ default: ({ initialMode, onBack }: { initialMode: string; onBack: () => void }) => <><h1>{initialMode === 'wallet' ? 'Wallet' : 'Scanner'}</h1><button onClick={onBack}>Back to Home</button></> }))
+vi.mock('../src/features/qrpayment/QRPaymentScreen', () => ({ default: ({ initialMode, onBack }: { initialMode: string; onBack: () => void }) => <><h1>{initialMode === 'wallet' ? 'Wallet' : 'Scanner'}</h1><button onClick={() => onBack()}>Back to Home</button></> }))
 vi.mock('../src/features/search/SearchScreen', () => ({ default: ({ onBack, initialQuery, initialSaved }: { onBack: () => void; initialQuery: string; initialSaved: boolean }) => <><p>{initialSaved ? 'Saved centres' : initialQuery}</p><button onClick={onBack}>Back to Home</button></> }))
 beforeEach(() => { mocks.model = { mode: 'live', pointsBalance: 0, pointsEarnedYear: 0, notice: null, canRetry: false }; mocks.retry.mockClear() })
 afterEach(cleanup)
