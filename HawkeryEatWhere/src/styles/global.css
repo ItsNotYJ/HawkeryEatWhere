@@ -26,6 +26,26 @@
  *   --color-amber  on --color-cream    (5.29:1)   unknown status text on app background
  *   --color-amber  on --color-paper    (5.66:1)   unknown status text on cards
  *
+ *   --color-pandan on --color-trail-easy  Trail label text.
+ *   --color-trail-orange on --color-trail-moderate  Trail label text.
+ *   --color-chilli on --color-trail-hard  Trail label text.
+ *   --color-ink on --color-region-north  Trail label text.
+ *   --color-ink on --color-region-south  Trail label text.
+ *   --color-ink on --color-region-east  Trail label text.
+ *   --color-ink on --color-region-west  Trail label text.
+ *   --color-ink on --color-region-north-east  Trail label text.
+ *   --color-ink on --color-region-north-west  Trail label text.
+ *   --color-ink on --color-region-south-west  Trail label text.
+ *   --color-ink on --color-region-south-east  Trail label text.
+ *
+ *   --color-paper on --color-checkpoint-blue  Checkpoint labels.
+ *   --color-paper on --color-checkpoint-berry  Checkpoint labels.
+ *   --color-checkpoint-blue on --color-cream  Checkpoint labels.
+ *   --color-checkpoint-berry on --color-cream  Checkpoint labels.
+ *
+ *   --color-paper on --color-trail-orange  Checkpoint labels.
+ *   --color-trail-orange on --color-cream  Checkpoint labels.
+ *
  * Status, selection, and error are never color-only: pair color with a text
  * label, an icon, or aria-current (R13 AC3).
  */
@@ -52,6 +72,20 @@
   --color-tier-platinum: #afb9cb;
   /* Dark amber for unknown status. Light yellow cannot reach 4.5:1 on cream. */
   --color-amber: #7f6200;
+  --color-trail-orange: #8a4300;
+  --color-checkpoint-blue: #245d8a;
+  --color-checkpoint-berry: #7c4b69;
+  --color-trail-easy: #dff0e4;
+  --color-trail-moderate: #ffead0;
+  --color-trail-hard: #f9e2de;
+  --color-region-north: #dce9f6;
+  --color-region-south: #f9e5a9;
+  --color-region-east: #d5eee4;
+  --color-region-west: #f9dace;
+  --color-region-north-east: #d4edf1;
+  --color-region-north-west: #e0e5ed;
+  --color-region-south-west: #e4eacb;
+  --color-region-south-east: #f3dce5;
   /* Ink at reduced opacity, used behind modal dialogs. */
   --color-scrim: rgb(41 37 31 / 45%);
   --font-display: 'Fraunces', Georgia, serif;

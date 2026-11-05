@@ -13,7 +13,7 @@
 // rewardCommits/{requestId} and pointCommits/{requestId} hold idempotency markers.
 
 import { getApps, initializeApp } from 'firebase-admin/app'
-import { getFirestore, Timestamp, type DocumentReference } from 'firebase-admin/firestore'
+import { getFirestore, Timestamp, type DocumentReference, type Firestore, type Transaction } from 'firebase-admin/firestore'
 import { onCall } from 'firebase-functions/v2/https'
 import type {
   AwardPointsPayload,
@@ -36,6 +36,52 @@ const singaporeYear = (date: Date) => new Date(date.getTime() + 8 * 60 * 60 * 10
 const REQUEST_ID = /^[a-zA-Z0-9_-]{1,128}$/
 
 const fail = <T>(kind: OperationError['kind']): OperationResult<T> => ({ ok: false, error: { kind } })
+
+/**
+ * Credits one or more trusted bonus awards inside the caller's transaction.
+ * It reads the points record once, so call it after every other read and only once per commit.
+ * Each award gets its own pointEvents entry keyed by the request ID and its position.
+ * Invalid amounts or reasons throw, which aborts the whole transaction.
+ */
+export async function awardPointsInTransaction(
+  tx: Transaction,
+  firestore: Firestore,
+  uid: string,
+  input: { awards: { points: number, reason: string }[], requestId: string },
+): Promise<void> {
+  if (input.awards.some((award) => !isPoints(award.points) || award.points === 0 || !isReason(award.reason))) {
+    throw new Error('Invalid trusted points award.')
+  }
+  const total = input.awards.reduce((sum, award) => sum + award.points, 0)
+  if (total === 0) return
+
+  const owner = firestore.collection('users').doc(uid)
+  const pointsRef = owner.collection('loyalty').doc('points')
+  const pointsData = (await tx.get(pointsRef)).data()
+  const year = singaporeYear(new Date())
+  const balance = pointsData?.year && pointsData.year !== year ? 0 : pointsData?.pointsBalance ?? 0
+  if (!isPoints(balance)) throw new Error('Points balance is invalid.')
+
+  const pointsEarnedYear = pointsData?.year === year
+    ? pointsData.pointsEarnedYear ?? 0
+    : pointsData?.year
+      ? 0
+      : balance
+  tx.set(pointsRef, {
+    pointsBalance: balance + total,
+    pointsEarnedYear: pointsEarnedYear + total,
+    year,
+    simulated: true,
+  }, { merge: true })
+  input.awards.forEach((award, index) => {
+    tx.set(owner.collection('pointEvents').doc(`progress_${input.requestId}_${index}`), {
+      points: award.points,
+      reason: award.reason,
+      at: Timestamp.now(),
+      simulated: true,
+    })
+  })
+}
 
 // Checks the shared commit envelope. Returns an error result, or null when the
 // caller is signed in and the request id is usable as a document id.

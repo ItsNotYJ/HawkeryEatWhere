@@ -5,14 +5,15 @@ import type { CommitInput, OperationError, OperationResult, PurchasePayload, Pur
 import { CATALOGUE, type RewardCategory } from '../../src/features/rewards/rewardsData'
 import { merchantSeed } from '../../src/features/qrpayment/merchantSeed'
 import { POINTS_PER_SGD, TRANSACTION_LIMIT_CENTS, validateAllocation } from '../../src/features/qrpayment/money'
+import { trailsPurchaseHook } from './advanceChallengeTrailProgress'
 if (!getApps().length) initializeApp()
 const db = getFirestore()
 const error = <T>(kind: OperationError['kind']): OperationResult<T> => ({ ok: false, error: { kind } })
 // ponytail, fixed simulated seed values. Replace with managed configuration when household scenarios expand.
 const walletSeed = { generalCents: 30_000, supermarketCents: 30_000 }
 
-export type PurchaseProgressHook = (transaction: Transaction, uid: string, payload: PurchasePayload, transactionId: string) => Promise<{ apply: () => void; progressId?: string }>
-// ponytail, progress rules belong to trails and rewards. Their hook must read first and apply writes in this transaction at merge.
+// The hook reads first and applies its writes in this transaction. bonusPoints joins the purchase points write.
+export type PurchaseProgressHook = (transaction: Transaction, uid: string, payload: PurchasePayload, transactionId: string) => Promise<{ apply: () => void; progressId?: string; bonusPoints?: number }>
 const noProgress: PurchaseProgressHook = async () => ({ apply: () => {} })
 
 /** Commits an authenticated simulated purchase atomically. Invalid inputs and failed writes return typed errors. Purchases are capped internally and points use the shared earning rate. The trusted voucher category defaults to General and only the authorized supermarket QR path supplies Supermarket. */
@@ -56,8 +57,10 @@ export async function commitPurchase(uid: string | undefined, input: CommitInput
         transaction.set(owner.collection('walletEvents').doc(transactionRef.id), { kind: 'deduction', generalDeltaCents: -generalCents, supermarketDeltaCents: -supermarketCents, reason: transactionRef.id, at: now })
       }
       transaction.set(transactionRef, record)
-      transaction.set(owner.collection('receipts').doc(transactionRef.id), { ...record, cdcAppliedCents: generalCents + supermarketCents, voucherAppliedCents: voucherCents, pointsBalanceBefore: pointsBalance, pointsBalanceAfter: pointsBalance + pointsEarned })
-      transaction.set(pointsRef, { pointsBalance: pointsBalance + pointsEarned, simulated: true }, { merge: true })
+      // Trail or challenge bonus points from the progress hook land in the same points write.
+      const bonusPoints = progress.bonusPoints ?? 0
+      transaction.set(owner.collection('receipts').doc(transactionRef.id), { ...record, cdcAppliedCents: generalCents + supermarketCents, voucherAppliedCents: voucherCents, pointsBalanceBefore: pointsBalance, pointsBalanceAfter: pointsBalance + pointsEarned + bonusPoints })
+      transaction.set(pointsRef, { pointsBalance: pointsBalance + pointsEarned + bonusPoints, simulated: true }, { merge: true })
       transaction.set(owner.collection('pointEvents').doc(transactionRef.id), { points: pointsEarned, reason: `Purchase at ${merchant.name}`, source: { kind: 'purchase', id: transactionRef.id }, balanceAfter: pointsBalance + pointsEarned, at: now, simulated: true })
       if (voucherRef) transaction.update(voucherRef, { used: true, usedAt: now, transactionId: transactionRef.id })
       progress.apply()
@@ -70,7 +73,7 @@ export async function commitPurchase(uid: string | undefined, input: CommitInput
 
 export const commitSimulatedPurchase = onCall<CommitInput<PurchasePayload>>(request => {
   if (typeof request.data?.requestId === 'string' && (request.data.requestId.startsWith('cdcqr_') || request.data.requestId.startsWith('voucherqr_'))) return error('validation')
-  return commitPurchase(request.auth?.uid, request.data)
+  return commitPurchase(request.auth?.uid, request.data, trailsPurchaseHook)
 })
 
 /** Links one simulated household once per authenticated owner, wallet and credit event are atomic. */

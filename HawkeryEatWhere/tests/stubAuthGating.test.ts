@@ -40,7 +40,10 @@ const operations: ReadonlyArray<readonly [string, Invoke]> = [
   ['redeemReward', (ops) => ops.redeemReward({ requestId: 'req', payload: { rewardId: 'rw1', costPoints: 10 } })],
   [
     'advanceChallengeTrailProgress',
-    (ops) => ops.advanceChallengeTrailProgress({ requestId: 'req', payload: { challengeOrTrailId: 'c1', step: 's1' } }),
+    (ops) => ops.advanceChallengeTrailProgress({
+      requestId: 'req',
+      payload: { event: { kind: 'trail_start', trailId: 'trail-classics' } },
+    }),
   ],
 ]
 
