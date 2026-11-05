@@ -6,6 +6,9 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == userId;
     }
 
+    // Signed in users may browse the catalogue. Only trusted administration can change definitions.
+    match /challenges/{challengeId} { allow read: if request.auth != null; }
+
     match /users/{userId} {
       // Only the signed in user can access this profile.
       allow get: if owns(userId);

@@ -239,7 +239,7 @@ Deploy commitSimulatedPurchase and redeemCdcQr after building Functions to apply
 
 ## Hawker Trails, challenges and streaks
 
-The Trails tab lists the seeded trails in `src/features/trails/trailSeed.ts` and challenges in `challengeSeed.ts`. Users can filter trails, open details with a stops map, and start, pause, resume, abandon and check in through `advanceChallengeTrailProgress`. Trail history, challenge progress, earned badges and the dining streak are owner reads of `users/{uid}/userTrails`, `challengeProgress`, `badges` and `streak/dining`. Rules deny every client write to those paths.
+The Trails tab lists the seeded trails in `src/features/trails/trailSeed.ts` and reads challenge definitions from the shared Firestore challenges collection. The definitions in challengeSeed.ts initialise that catalogue through the demo seed script. Users can filter trails, open details with a stops map, and start, pause, resume, abandon and check in through `advanceChallengeTrailProgress`. Trail history, challenge progress, earned badges and the dining streak are owner reads of `users/{uid}/userTrails`, `challengeProgress`, `badges` and `streak/dining`. Rules deny every client write to those paths.
 
 A check in asks for device location only when the user taps the stop button and waits up to 20 seconds. The browser decides whether the device is within the stop radius and sends only that result. Coordinates are never stored or sent. The Function trusts that result in this prototype.
 
@@ -251,7 +251,7 @@ Start, Pause, Resume and confirmed Abandon all call advanceChallengeTrailProgres
 
 After adding public transport support, rebuild and redeploy getOneMapRoute with the frontend. The existing ONEMAP_EMAIL and ONEMAP_PASSWORD secrets must be configured for that Function. No new routing secrets, collection permissions or indexes are needed.
 
-Trails has Explore, Challenges, Badges and History views. Trail, challenge and badge reads have independent timeouts and error states. A failed section does not discard successful reads. Challenge definitions remain browsable while progress is unavailable, but joining is disabled until that progress loads. Dining streak reads require a server response.
+Trails has Explore, Challenges, Badges and History views. Trail, challenge and badge reads have independent timeouts and error states. A failed section does not discard successful reads. Challenge cards appear only after both catalogue and participation reads succeed. A failed challenge read shows retry without fabricating availability or progress. Dining streak reads require a server response.
 
 If progress reports access denied, check the deployed Firestore Rules for the exact Firebase project configured in your local environment. The owner must be allowed to read userTrails, challengeProgress, badges and streak records. An absent record is an empty state, not an access error. Do not loosen ownership or allow client writes to fix a deployment mismatch. Expired Firebase CLI credentials require firebase login with the reauth option before inspecting or deploying rules.
 
@@ -406,3 +406,96 @@ Trailblazer is awarded on completing any full trail. Heritage Walker is awarded 
 Existing earned badges and their first earned timestamps are preserved by the new award paths. There is no historical backfill. The new drink and centre counters start from subsequent activity. Legacy streak totals counted activities rather than days. On the next qualifying activity, the server preserves that total as legacyActivityCount and starts verified daily progress at one. An unfinished five visits challenge without stored centre identifiers similarly preserves its old count as legacyProgress and starts distinct centre tracking on its next qualifying check in. Completed challenges and earned badges remain intact.
 
 Acceptance checks use isolated emulator data. Confirm one purchase awards First Bite, ten Pandan Kopi purchases award Kopi Connoisseur, repeats of the same request do not advance counters, failed purchases leave no badges or partial records, five distinct hawker check ins award the explorer badges, and completed trails award their configured badges and Trailblazer. The emulator checks the thirty day boundary using trusted seeded streak records, and the pure rule test checks thirty consecutive dates and same day repeats. Live production and physical location UAT remain separate from these automated checks.
+
+## Challenge participation deployment
+
+Challenges now support explicit joining, leaving and rejoining through advanceChallengeTrailProgress. Leaving stores an abandoned status and preserves progress and distinct centre identifiers. Activity does not advance an abandoned challenge. Rejoining an available challenge resumes its saved progress. Completed and expired challenges cannot be joined again, and rewards remain limited to one grant per completion.
+
+All current challenge definitions now require joining. Existing active and completed progress records remain valid. History displays the current trail and challenge records in separate containers. An abandoned challenge appears in challenge history until it is rejoined. No Firestore Rules change or data migration is required.
+
+Deploy all four Functions together because the purchase endpoints bundle the shared activity handler and challenge definitions. An older purchase Function would otherwise continue advancing abandoned challenges. Run these commands from HawkeryEatWhere when ready to deploy, then redeploy the frontend with the existing real Functions setting enabled.
+
+```sh
+npm --prefix functions run build
+npx firebase deploy --project hawkeryeatwhere-sc2006 --only functions:advanceChallengeTrailProgress,functions:commitSimulatedPurchase,functions:redeemCdcQr,functions:redeemVoucherQr
+```
+
+Focused UI and contract checks can run without live services.
+
+```sh
+VITE_USE_REAL_CENTRE_DATA=false VITE_USE_REAL_FUNCTIONS=false VITE_USE_EMULATORS=false npx vitest run tests/trailsScreen.test.tsx tests/trailsService.test.ts tests/trailsLogic.test.ts tests/homeNavigation.test.tsx tests/badgeSubscription.test.ts tests/badgeCelebration.test.tsx tests/contractProvider.test.ts tests/stubSelfCheck.test.ts
+npm run test:firestore
+```
+
+
+## Firestore demo challenge catalogue
+
+Challenge definitions now live in the top level challenges collection. The frontend and trusted progress transactions read and validate the same documents. Only signed in users may read this catalogue. Every client write remains denied. No user progress, badges, points or wallets are seeded.
+
+The catalogue has the three original challenges and six additional demo quests. The new quests cover one, two and three distinct hawker centre check ins, plus one, five and ten simulated purchases. Demo quests are labelled in the UI and expire on 31 December 2027 at 23.59 Singapore time. The visit quests exclude repeated centres and mock trail locations, matching the existing trusted visit criteria.
+
+On 5 November 2026 the nine missing definitions were created in hawkeryeatwhere-sc2006. A second check found no missing definitions. Existing documents and user records were preserved. The seed script uses trusted application credentials when GOOGLE_APPLICATION_CREDENTIALS is configured, or the existing Firebase CLI developer session. It does not print or save tokens. It also supports the Firestore emulator.
+
+These commands run from HawkeryEatWhere. Seeding creates missing documents only and never overwrites an existing definition. The first seed command previews the missing entries. The second writes them.
+
+```sh
+npm --prefix functions run build
+node functions/scripts/seed-demo-challenges.cjs hawkeryeatwhere-sc2006 --dry-run
+node functions/scripts/seed-demo-challenges.cjs hawkeryeatwhere-sc2006
+```
+
+Deploy the Rules and all four progress and purchase Functions before publishing the frontend. This catalogue migration supersedes the earlier note that no Rules deployment was needed. The seed must run before the new Functions start reading the catalogue. Catalogue edits do not require rebuilding the frontend or Functions, but changing a reward or target for an existing participation should be avoided. Use a new definition ID for a new quest so existing completion and reward records retain their meaning.
+
+```sh
+npx firebase deploy --project hawkeryeatwhere-sc2006 --only firestore:rules,functions:advanceChallengeTrailProgress,functions:commitSimulatedPurchase,functions:redeemCdcQr,functions:redeemVoucherQr
+```
+
+Challenges now shows active quests first, followed by quests available to join or rejoin. Joining and leaving stay in Challenges. Explore shows the current trail once and excludes it from Find your next trail. History contains completed, abandoned and expired records in the collapsible Trail History and Challenge History archives. Both archives and their status groups start collapsed. Active entries are not duplicated in History. Expired catalogue quests remain viewable there even when never joined.
+
+Catalogue validation and display checks run with the existing trail suites. The emulator suite additionally checks signed in reads, denied client mutations, dynamic challenge rewards and seed script replay.
+
+```sh
+VITE_USE_REAL_CENTRE_DATA=false VITE_USE_REAL_FUNCTIONS=false VITE_USE_EMULATORS=false npx vitest run tests/challengeCatalogue.test.ts tests/trailsScreen.test.tsx tests/trailsService.test.ts tests/trailsLogic.test.ts tests/homeNavigation.test.tsx tests/badgeSubscription.test.ts tests/badgeCelebration.test.tsx
+npm run test:firestore
+```
+
+
+## Challenge catalogue access denied
+
+If both new challenges and active challenges show access denied after the catalogue migration, check the deployed Rules rather than reseeding records. On 5 November 2026 the deployed hawkeryeatwhere-sc2006 Rules still allowed owner challengeProgress reads but did not include the top level challenges catalogue read rule. The local Rules differ only by that signed in catalogue permission. Both challenge views need the catalogue, so the missing permission causes both to fail.
+
+The narrow fix is to publish the existing Firestore Rules. This allows authenticated catalogue reads while keeping client writes denied and preserving all owner restrictions. Run from HawkeryEatWhere after approving the Rules deployment.
+
+```sh
+npx firebase deploy --project hawkeryeatwhere-sc2006 --only firestore:rules
+```
+
+The Firestore Rules fix was deployed to hawkeryeatwhere-sc2006 on 5 November 2026 with user approval. After the release propagates, use Try again in the app or reload it. No reseed, account recreation or permission broadening is required. The Functions deployments described above remain necessary for joining and tracking the new dynamic quests, but they do not control browser Firestore read permissions.
+
+The History archive labels are now Trail History and Challenge History. They retain the existing independent disclosure behaviour.
+
+
+## Sequential trail check ins and achievement feedback
+
+Trail details now has one check in button above Pause and Abandon. It targets the first unfinished checkpoint in the stored trail order. Its number and colour follow that checkpoint pin. Location checks and trusted commits retain their existing loading, failure and permission handling. The button advances only when saved progress includes the completed checkpoint. Paused, expired and completed trails do not offer check in. Previous out of order progress remains valid and the next button targets the first unfinished gap. Qualifying purchase behaviour and backend validation are unchanged.
+
+Completed checkpoint rows use a grey surface, grey labels and their existing Completed text and tick. Stop rows no longer contain individual check in buttons. Demo challenge cards use the existing medallion artwork, with map artwork for centre visits and food artwork for simulated purchases. Their configured point rewards remain unchanged.
+
+The authenticated app observes committed userTrails snapshots as well as earned badges. New completed stops enter the same congratulations dialog queue used for badges. Stop messages identify the stop and trail, while badge messages retain their earned badge text. Each dialog has the existing artwork, confetti and Yay button. The first server snapshot is a baseline, and cached or pending snapshots never celebrate. Repeated saved snapshots do not replay a completion. Clearing progress on a restarted trail allows its new completions to celebrate again. Listener cleanup follows the authenticated app lifecycle and simultaneous badge and stop awards queue without overlapping dialogs.
+
+These changes require only a frontend rebuild and deployment. They add no protected writes or new collection permissions, and do not require another Functions or Rules deployment. The earlier catalogue backend deployment requirements remain separate. Live authenticated progress and physical device UAT should verify the final experience after frontend deployment.
+
+
+## Mini map location pulse and fullscreen trail route
+
+All maps that show the device position now share a small animated radius around the golden location marker. Discovery, Home nearby places, directions and trail maps use the same marker styles. The marker itself stays fixed while its decorative ring pulses. Reduced motion keeps a static ring instead. The ring is a visual location cue and does not claim to represent GPS accuracy.
+
+The trail mini map now includes fullscreen and Centre on my location controls at its top right. Expanding uses a native dialog that fills the viewport, including on mobile browsers without the platform Fullscreen API. The same Leaflet instance, selected travel mode, route geometry and checkpoint state remain mounted. Escape or the exit icon returns to the trail briefing and restores focus to the expand control. Resizing and collapsing refit the full route and checkpoints.
+
+Trail maps use known device coordinates from the existing memory only session. They request location automatically only when permission is already granted. Pressing Centre on my location explicitly refreshes device coordinates and centres the map. Pending location requests show a spinner. Denied or unavailable location shows a nearby retry explanation and preserves route browsing. No coordinates are written to Firestore or storage.
+
+Trail pins are now 26 pixels instead of 32. Route framing uses less outer padding and fractional zoom for roughly twenty percent closer framing while keeping the entire returned route and every checkpoint visible. Single checkpoint trails use a closer bounded overview without requesting directions. Attribution remains visible in both map sizes.
+
+Completed trails no longer appear in Explore or its available trail count. They remain viewable under Trail History. Active and paused trails continue to appear once in the current trail section and stay out of the next trail list.
+
+These changes need a frontend rebuild and deployment only. No new Functions, Firestore Rules, catalogue data or user progress changes are required.

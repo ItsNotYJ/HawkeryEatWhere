@@ -56,6 +56,7 @@ export type ProgressEvent =
   | { kind: 'stop_checkin', trailId: string, stopId: string, withinRadius: boolean }
   | { kind: 'stop_purchase', trailId: string, centreId: string }
   | { kind: 'challenge_join', challengeId: string }
+  | { kind: 'challenge_leave', challengeId: string }
   | { kind: 'challenge_activity', challengeId: string, activity: string }
   | { kind: 'streak_activity', occurredAtMs: number }
 

@@ -5,16 +5,17 @@
 import { collection, getDocsFromServer } from 'firebase/firestore'
 import { db } from '../../lib/firestore'
 import { auth } from '../../lib/firebase'
+import { parseChallenge, type Challenge } from './challengeSeed'
 import { getOperations } from '../../contract/provider'
 import type { AdvanceProgressResult, OperationResult, ProgressEvent } from '../../contract/featureInterfaces'
 
 export type TrailStatus = 'active' | 'paused' | 'completed' | 'abandoned' | 'expired'
-export type ChallengeStatus = 'joined' | 'active' | 'completed' | 'expired'
+export type ChallengeStatus = 'joined' | 'active' | 'completed' | 'expired' | 'abandoned'
 
 export type UserTrail = { trailId: string, status: TrailStatus, completedStopIds: string[] }
 export type ChallengeProgress = { challengeId: string, progress: number, status: ChallengeStatus }
 export type TrailsProgress = {
-  trails: UserTrail[], challenges: ChallengeProgress[], badgeIds: string[],
+  trails: UserTrail[], challenges: ChallengeProgress[], badgeIds: string[], challengeDefinitions: Challenge[],
   unavailable?: Partial<Record<'trails' | 'challenges' | 'badges', string>>,
 }
 
@@ -24,7 +25,7 @@ export const LOAD_TIMEOUT_MS = 10_000
 export const ADVANCE_TIMEOUT_MS = 30_000
 
 const TRAIL_STATUSES: TrailStatus[] = ['active', 'paused', 'completed', 'abandoned', 'expired']
-const CHALLENGE_STATUSES: ChallengeStatus[] = ['joined', 'active', 'completed', 'expired']
+const CHALLENGE_STATUSES: ChallengeStatus[] = ['joined', 'active', 'completed', 'expired', 'abandoned']
 
 // Rejects with the message when the promise does not settle within ms.
 export async function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
@@ -46,7 +47,7 @@ export function progressLoadError(error: unknown): string {
 }
 
 /**
- * Reads the signed in user's trails, challenge progress and earned badges from the server.
+ * Reads the signed in user's trails, challenge progress, earned badges and shared challenge catalogue from the server.
  * No inputs. Rejects when Firebase is not configured or nobody is signed in.
  * Each collection has its own timeout and validation. Failed sections are marked unavailable,
  * while successful sections remain usable. Empty arrays for unavailable sections are not current data.
@@ -55,7 +56,7 @@ export async function loadTrailsProgress(): Promise<TrailsProgress> {
   const uid = auth?.currentUser?.uid
   if (!db || !uid) throw new Error('Sign in to see your trail progress.')
   const owner = ['users', uid] as const
-  const [trails, challenges, badges] = await Promise.allSettled([
+  const [trails, challenges, badges, catalogue] = await Promise.allSettled([
     withTimeout(getDocsFromServer(collection(db, ...owner, 'userTrails')), LOAD_TIMEOUT_MS, 'timeout').then((snapshot) => snapshot.docs.map((d) => {
       const data = d.data()
       if (!TRAIL_STATUSES.includes(data.status) || !Array.isArray(data.completedStopIds) || !data.completedStopIds.every((id: unknown) => typeof id === 'string')) {
@@ -71,14 +72,17 @@ export async function loadTrailsProgress(): Promise<TrailsProgress> {
       return { challengeId: d.id, progress: data.progress, status: data.status }
     })),
     withTimeout(getDocsFromServer(collection(db, ...owner, 'badges')), LOAD_TIMEOUT_MS, 'timeout').then((snapshot) => snapshot.docs.map((d) => d.id)),
+    withTimeout(getDocsFromServer(collection(db, 'challenges')), LOAD_TIMEOUT_MS, 'timeout').then(snapshot => snapshot.docs.map(d => parseChallenge(d.id, d.data()))),
   ])
   return {
+    challengeDefinitions: catalogue.status === 'fulfilled' ? catalogue.value : [],
     trails: trails.status === 'fulfilled' ? trails.value : [],
     challenges: challenges.status === 'fulfilled' ? challenges.value : [],
     badgeIds: badges.status === 'fulfilled' ? badges.value : [],
     unavailable: {
       ...(trails.status === 'rejected' && { trails: progressLoadError(trails.reason) }),
       ...(challenges.status === 'rejected' && { challenges: progressLoadError(challenges.reason) }),
+      ...(catalogue.status === 'rejected' && { challenges: progressLoadError(catalogue.reason) }),
       ...(badges.status === 'rejected' && { badges: progressLoadError(badges.reason) }),
     },
   }

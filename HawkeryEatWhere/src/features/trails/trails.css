@@ -147,7 +147,6 @@
 
 .trails-filter-tools { flex-wrap: wrap; }
 .trails-filter-tools .trails-quiet { margin-left: auto; }
-.trails-filter-disclosure[open] { flex-basis: 100%; }
 .trails-sort-order { margin-block: var(--space-2) var(--space-3); font-size: 13px; }
 .trails-sort-order .trails-quiet { padding-right: 0; font-size: 13px; }
 .trails-expired-label { color: var(--color-chilli); opacity: 1; }
@@ -421,11 +420,11 @@
   background: var(--color-clay);
 }
 
-.trails-stop, .trails-checkpoint { --checkpoint-color: var(--color-pandan); }
-.trails-stop[data-stop='2'], .trails-checkpoint[data-stop='2'] { --checkpoint-color: var(--color-chilli); }
-.trails-stop[data-stop='3'], .trails-checkpoint[data-stop='3'] { --checkpoint-color: var(--color-checkpoint-blue); }
-.trails-stop[data-stop='4'], .trails-checkpoint[data-stop='4'] { --checkpoint-color: var(--color-trail-orange); }
-.trails-stop[data-stop='5'], .trails-checkpoint[data-stop='5'] { --checkpoint-color: var(--color-checkpoint-berry); }
+.trails-stop, .trails-checkpoint, .trails-check-in { --checkpoint-color: var(--color-pandan); }
+.trails-stop[data-stop='2'], .trails-checkpoint[data-stop='2'], .trails-check-in[data-stop='2'] { --checkpoint-color: var(--color-chilli); }
+.trails-stop[data-stop='3'], .trails-checkpoint[data-stop='3'], .trails-check-in[data-stop='3'] { --checkpoint-color: var(--color-checkpoint-blue); }
+.trails-stop[data-stop='4'], .trails-checkpoint[data-stop='4'], .trails-check-in[data-stop='4'] { --checkpoint-color: var(--color-trail-orange); }
+.trails-stop[data-stop='5'], .trails-checkpoint[data-stop='5'], .trails-check-in[data-stop='5'] { --checkpoint-color: var(--color-checkpoint-berry); }
 .trails-map-pin .trails-checkpoint, .trails-stop-num.trails-checkpoint {
   position: relative;
   display: grid;
@@ -607,30 +606,6 @@
   line-height: 1.5;
 }
 
-.trails-filter-disclosure {
-  flex: 1;
-  min-width: 0;
-}
-
-.trails-filter-disclosure summary {
-  min-height: 44px;
-  padding-block: var(--space-3);
-  cursor: pointer;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.trails-filter-disclosure summary span {
-  display: block;
-  margin-top: var(--space-1);
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.trails-filter-disclosure[open] summary {
-  margin-bottom: var(--space-3);
-}
-
 .trails-row-footer {
   padding-top: var(--space-2);
   border-top: 1px solid var(--color-clay);
@@ -772,18 +747,6 @@
 .trails-badges .trails-badge-state { margin-top: auto; padding: 4px 12px; border: 1px solid var(--color-clay); border-radius: 999px; font-size: 12px; font-weight: 700; }
 .trails-badges .is-earned .trails-badge-state { background: var(--color-pandan); color: var(--color-paper); border-color: var(--color-pandan); }
 
-.trails-history-group {
-  padding-block: var(--space-3);
-  border-top: 1px solid var(--color-clay);
-}
-
-.trails-history-group h3 {
-  display: flex;
-  justify-content: space-between;
-  margin: 0 0 var(--space-3);
-  font-size: 16px;
-}
-
 .trails-empty {
   display: grid;
   justify-items: center;
@@ -794,7 +757,8 @@
   text-align: center;
 }
 
-.trails-empty h3 {
+.trails-empty h3,
+.trails-empty h4 {
   margin: 0;
   font: 500 24px / 1.2 var(--font-display);
 }
@@ -899,3 +863,90 @@
     height: 320px;
   }
 }
+
+/* Filters stay together behind one control beside the trail count. */
+.trails-browse-heading { gap: var(--space-2); }
+.trails-browse-heading h2 { flex: 1; min-width: 0; font-size: 20px; }
+.trails-filter-toggle { position: relative; display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; padding: 10px; border: 1px solid var(--color-clay); border-radius: 50%; background: var(--color-paper); color: var(--color-pandan); cursor: pointer; }
+.trails-filter-toggle svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.trails-filter-toggle[aria-expanded='true'] { background: var(--color-pandan); color: var(--color-paper); }
+.trails-filter-toggle[data-active='true']::after { content: ''; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border: 2px solid var(--color-paper); border-radius: 50%; background: var(--color-chilli); }
+.trails-filter-reveal { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 220ms ease, opacity 180ms ease; }
+.trails-filter-reveal[inert] { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
+.trails-filter-reveal > .trails-filter-bar { min-height: 0; overflow: hidden; }
+.trails-filter-reveal[inert] > .trails-filter-bar { padding-block: 0; border: 0; }
+.trails-filter-tools .trails-filters { width: 100%; }
+.trails-location { display: inline-flex; align-items: center; justify-content: end; gap: var(--space-2); flex-shrink: 0; }
+.trails-sort-order { align-items: center; }
+
+/* Quest cards keep rewards and progress visible before opening the criteria. */
+.trails-challenge { border-top: 4px solid var(--color-pandan); }
+.trails-challenge[data-status='Expired'] { border-top-color: var(--color-clay); }
+.trails-challenge summary { padding: var(--space-4); }
+.trails-challenge summary::after { top: 28px; }
+.trails-quest-top { display: flex; align-items: center; gap: var(--space-3); padding-right: var(--space-6); }
+.trails-quest-top .trails-challenge-icon { width: 56px; height: 56px; margin: 0; background: var(--color-trail-easy); }
+.trails-quest-status { padding: 4px 8px; border: 1px solid var(--color-clay); border-radius: 999px; color: var(--color-pandan); font-size: 12px; font-weight: 700; }
+.trails-challenge[data-status='Expired'] .trails-quest-status { color: var(--color-ink); }
+.trails-challenge .trails-row-title { margin-top: var(--space-2); font-size: 22px; }
+.trails-challenge .trails-progress { width: 100%; height: 8px; margin-block: 4px; }
+.trails-challenge summary > .trails-reward { padding-block: var(--space-2); border-block: 1px dashed var(--color-clay); }
+
+/* History keeps each chapter compact until the user chooses to open it. */
+.trails-history-group { margin-bottom: var(--space-3); padding: 0; border: 1px solid var(--color-clay); border-radius: 16px; background: var(--color-paper); overflow: hidden; }
+.trails-history-group > summary { display: flex; align-items: center; gap: var(--space-3); min-height: 64px; padding: var(--space-3) var(--space-4); box-sizing: border-box; cursor: pointer; list-style: none; }
+.trails-history-group > summary::-webkit-details-marker { display: none; }
+.trails-history-group summary h4 { display: flex; justify-content: space-between; flex: 1; align-items: center; margin: 0; font-size: 16px; }
+.trails-history-group summary h4 span { display: grid; place-items: center; min-width: 28px; height: 28px; border-radius: 50%; background: var(--color-cream); color: var(--color-pandan); font-size: 13px; }
+.trails-history-chevron { font-size: 24px; transition: transform 200ms ease; }
+.trails-history-group[open] .trails-history-chevron { transform: rotate(180deg); }
+.trails-history-body { padding: 0 var(--space-3) var(--space-3); }
+.trails-history-group > summary:focus-visible { outline: 3px solid var(--color-pandan); outline-offset: -3px; }
+.trails details[open] > :not(summary) { animation: trails-reveal 200ms ease-out; }
+@keyframes trails-reveal { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@supports (interpolate-size: allow-keywords) {
+  .trails details { interpolate-size: allow-keywords; }
+  .trails details::details-content { height: 0; overflow: clip; transition: height 220ms ease, content-visibility 220ms allow-discrete; }
+  .trails details[open]::details-content { height: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trails-filter-reveal, .trails-history-chevron, .trails details::details-content { transition: none; }
+  .trails details[open] > :not(summary) { animation: none; }
+}
+
+.trails-challenge-icon .trails-badge-art { width: 60px; max-width: none; }
+
+.trails-quest-tasks { width: 100%; padding: var(--space-3); border-radius: 12px; background: var(--color-cream); }
+.trails-quest-tasks h4 { margin: 0 0 var(--space-2); font-size: 14px; }
+.trails-quest-tasks ul { display: grid; gap: var(--space-2); margin: 0; padding-left: var(--space-4); list-style: disc; font-size: 14px; line-height: 1.5; }
+.trails-challenge-action { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); margin-top: var(--space-2); }
+
+.trails-history-active { margin-bottom: var(--space-6); }
+.trails-history-active > .trails-subhead { font-size: 20px; }
+.trails-history-container { margin-top: var(--space-3); border: 1px solid var(--color-clay); border-radius: 16px; background: var(--color-paper); overflow: hidden; }
+.trails-history-container > summary { display: flex; align-items: center; justify-content: space-between; min-height: 64px; padding: var(--space-3) var(--space-4); list-style: none; cursor: pointer; }
+.trails-history-container > summary::-webkit-details-marker { display: none; }
+.trails-history-container > summary h3 { margin: 0; font: 500 20px / 1.2 var(--font-display); }
+.trails-history-container[open] > summary .trails-history-chevron { transform: rotate(180deg); }
+.trails-history-container > summary:focus-visible { outline: 3px solid var(--color-pandan); outline-offset: -3px; }
+.trails-history-archive { padding: 0 var(--space-3) var(--space-3); }
+.trails-quest-demo { font-size: 11px; font-weight: 700; color: var(--color-pandan); }
+.trails-quest-top { flex-wrap: wrap; }
+
+.trails-actions .trails-check-in { grid-column: 1 / -1; min-height: 52px; background: var(--checkpoint-color); color: var(--color-paper); }
+.trails-check-in-number { display: grid; place-items: center; width: 28px; height: 28px; margin-right: var(--space-1); border: 1px solid currentColor; border-radius: 50%; }
+.trails-stop.is-done { --checkpoint-color: #5F5F5F; background: #ECEBE8; border-radius: 12px; padding-inline: var(--space-3); }
+.trails-stop.is-done .trails-stop-name, .trails-stop.is-done .trails-stop-state, .trails-stop.is-done .trails-meta { color: #505050; opacity: 1; }
+.trails-stop.is-done .trails-stop-num { --checkpoint-color: #5F5F5F; }
+
+.trails-map-dialog { position: static; width: 100%; max-width: none; max-height: none; margin: 0 0 var(--space-4); padding: 0; border: 0; color: inherit; background: transparent; }
+.trails-map-frame { position: relative; min-height: 0; }
+.trails-map-tools { position: absolute; z-index: 800; top: 12px; right: 12px; display: grid; gap: 8px; }
+.trails-map-tools button { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--color-clay); border-radius: 12px; background: var(--color-paper); color: var(--color-pandan); box-shadow: 0 2px 6px #29251f24; cursor: pointer; }
+.trails-map-tools svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.trails-map-pin .trails-checkpoint { width: 26px; height: 26px; font-size: 13px; }
+.trails-map-pin .trails-checkpoint small { width: 13px; height: 13px; right: -3px; top: -4px; font-size: 9px; }
+.trails-map-dialog.is-expanded { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); border-radius: 0; background: var(--color-cream); }
+.trails-map-dialog.is-expanded .trails-map-frame { flex: 1; }
+.trails-map-dialog.is-expanded .trails-map { height: 100%; min-height: 180px; }
+.trails-map-dialog::backdrop { background: var(--color-scrim); }
