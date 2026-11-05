@@ -30,6 +30,8 @@ vi.mock('../src/features/auth/authService', () => ({
   },
 }))
 
+vi.mock('../src/features/trails/BadgeCelebration', () => ({ default: () => null }))
+
 vi.mock('../src/features/auth/AuthScreen', () => ({
   default: () => createElement('div', { 'data-testid': 'auth-screen' }),
 }))

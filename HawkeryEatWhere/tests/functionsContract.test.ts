@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
@@ -8,7 +9,8 @@ import type { CdcQrPayment, CdcQrPreview } from '../src/features/qrpayment/cdcQr
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
 import { connectAuthEmulator, getAuth as getClientAuth, signInWithEmailAndPassword, signInAnonymously, signOut, type Auth } from 'firebase/auth'
 import { connectFunctionsEmulator, getFunctions, httpsCallable, type Functions } from 'firebase/functions'
-import { deleteDoc, doc, getDoc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore'
+import { collection, getDocs, deleteDoc, doc, getDoc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore'
+import { CHALLENGES } from '../src/features/trails/challengeSeed'
 import { TRAILS } from '../src/features/trails/trailSeed'
 import { trailStopPoints, trailTotalPoints } from '../src/features/trails/trailRewards'
 import type { CrossFeatureOperations, OperationResult, ProgressEvent } from '../src/contract/featureInterfaces'
@@ -34,6 +36,7 @@ beforeAll(async () => {
   connectFunctionsEmulator(functions, '127.0.0.1', 5001)
   ops = (await import('../src/contract/callable')).callableOperations
   rules = await initializeTestEnvironment({ projectId: 'demo-hawkeryeatwhere', firestore: { host: '127.0.0.1', port: 8080, rules: readFileSync('firestore.rules', 'utf8') } })
+  await Promise.all(CHALLENGES.map(challenge => getFirestore().collection('challenges').doc(challenge.id).set(challenge)))
   await signInAnonymously(auth)
   await getAdminAuth().createUser({ uid: 'cdc-main-admin', email: 'admin@email.com', password: 'EmulatorPassword123' })
   await getAdminAuth().setCustomUserClaims('cdc-main-admin', { cdcMerchant: true })
@@ -676,3 +679,127 @@ test('a failed purchase rolls back badges, counters and streak along with the pu
     expect((await owner.collection(name).get()).empty).toBe(true)
   }
 })
+
+test('challenge join, leave and rejoin preserve progress, stop abandoned purchases and award once', async () => {
+  await signOut(auth)
+  await signInAnonymously(auth)
+  const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+  const challengeId = 'challenge-weekend-feast'
+  const record = owner.collection('challengeProgress').doc(challengeId)
+  const advance = (kind: 'challenge_join' | 'challenge_leave', requestId = crypto.randomUUID()) =>
+    ops.advanceChallengeTrailProgress({ requestId, payload: { event: { kind, challengeId } } })
+  const purchase = () => ops.commitSimulatedPurchase({ requestId: crypto.randomUUID(), payload: {
+    merchantId: 'm3', amountCents: 100, allocation: { ...allocation(), otherCents: 100 },
+  } })
+  expect((await purchase()).ok).toBe(true)
+  expect((await record.get()).exists).toBe(false)
+  expect(await advance('challenge_leave')).toMatchObject({ ok: false, error: { kind: 'validation' } })
+  const joinId = crypto.randomUUID()
+  const joins = await Promise.all([advance('challenge_join', joinId), advance('challenge_join', joinId)])
+  expect(joins[0]).toEqual(joins[1])
+  expect(joins[0].ok).toBe(true)
+  expect((await purchase()).ok).toBe(true)
+  expect((await record.get()).data()).toMatchObject({ progress: 1, status: 'active' })
+  const leaveId = crypto.randomUUID()
+  const leaves = await Promise.all([advance('challenge_leave', leaveId), advance('challenge_leave', leaveId)])
+  expect(leaves[0]).toEqual(leaves[1])
+  expect(leaves[0].ok).toBe(true)
+  const left = (await record.get()).data()!
+  expect(left).toMatchObject({ progress: 1, status: 'abandoned' })
+  expect(left.abandonedAt).toBeTruthy()
+  expect((await purchase()).ok).toBe(true)
+  expect((await record.get()).data()).toEqual(left)
+  await advance('challenge_join', joinId)
+  expect((await record.get()).data()?.status).toBe('abandoned')
+  expect((await advance('challenge_join')).ok).toBe(true)
+  expect((await record.get()).data()).toMatchObject({ progress: 1, status: 'joined', abandonedAt: null })
+  for (let i = 0; i < 3; i++) expect((await purchase()).ok).toBe(true)
+  expect((await record.get()).data()).toMatchObject({ progress: 3, status: 'completed' })
+  const awards = await owner.collection('pointEvents').where('reason', '==', 'Completed challenge Make three simulated purchases').get()
+  expect(awards.size).toBe(1)
+  expect(awards.docs[0].data().points).toBe(30)
+  expect(await advance('challenge_leave')).toMatchObject({ ok: false, error: { kind: 'validation' } })
+  expect(await advance('challenge_join')).toMatchObject({ ok: false, error: { kind: 'validation' } })
+  await advance('challenge_leave', leaveId)
+  expect((await record.get()).data()?.status).toBe('completed')
+}, 60000)
+
+test('abandoned visit challenges keep distinct centres across rejoin and reject expired or invalid joins', async () => {
+  await signOut(auth)
+  await signInAnonymously(auth)
+  const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+  const challengeId = 'challenge-five-visits'
+  const record = owner.collection('challengeProgress').doc(challengeId)
+  const advance = (event: ProgressEvent) => ops.advanceChallengeTrailProgress({ requestId: crypto.randomUUID(), payload: { event } })
+  const centreId = TRAILS[0].stops[0].centreId
+  await record.set({ challengeId, progress: 1, status: 'active', centreIds: [centreId] })
+  expect((await advance({ kind: 'challenge_leave', challengeId })).ok).toBe(true)
+  expect((await advance({ kind: 'trail_start', trailId: TRAILS[0].id })).ok).toBe(true)
+  expect((await advance({ kind: 'stop_checkin', trailId: TRAILS[0].id, stopId: 'stop-2', withinRadius: true })).ok).toBe(true)
+  expect((await record.get()).data()).toMatchObject({ progress: 1, status: 'abandoned', centreIds: [centreId] })
+  expect((await advance({ kind: 'challenge_join', challengeId })).ok).toBe(true)
+  expect((await advance({ kind: 'stop_checkin', trailId: TRAILS[0].id, stopId: 'stop-1', withinRadius: true })).ok).toBe(true)
+  expect((await record.get()).data()?.progress).toBe(1)
+  expect((await advance({ kind: 'stop_checkin', trailId: TRAILS[0].id, stopId: 'stop-3', withinRadius: true })).ok).toBe(true)
+  expect((await record.get()).data()).toMatchObject({ progress: 2, centreIds: [centreId, TRAILS[0].stops[2].centreId] })
+  const expiredId = 'challenge-september-sprint'
+  await owner.collection('challengeProgress').doc(expiredId).set({ status: 'abandoned', progress: 2 })
+  expect(await advance({ kind: 'challenge_join', challengeId: expiredId })).toMatchObject({ ok: false, error: { kind: 'validation' } })
+  expect(await advance({ kind: 'challenge_leave', challengeId: '../another-owner' })).toMatchObject({ ok: false, error: { kind: 'validation' } })
+  const other = rules.authenticatedContext('another-owner').firestore()
+  await assertFails(getDoc(doc(other, 'users', owner.id, 'challengeProgress', challengeId)))
+  const own = rules.authenticatedContext(owner.id).firestore()
+  await assertFails(updateDoc(doc(own, 'users', owner.id, 'challengeProgress', challengeId), { status: 'abandoned' }))
+}, 60000)
+
+
+test('the catalogue allows signed in reads and denies anonymous reads and all client mutations', async () => {
+  const owner = rules.authenticatedContext('catalogue-reader').firestore()
+  expect((await assertSucceeds(getDocs(collection(owner, 'challenges')))).size).toBeGreaterThanOrEqual(9)
+  await assertFails(getDocs(collection(rules.unauthenticatedContext().firestore(), 'challenges')))
+  const ref = doc(owner, 'challenges', 'demo-first-stop')
+  await assertFails(updateDoc(ref, { reward: { kind: 'points', points: 999 } }))
+  await assertFails(deleteDoc(ref))
+  await assertFails(setDoc(doc(owner, 'challenges', 'forged-quest'), CHALLENGES[0]))
+})
+
+test('trusted progress uses a new Firestore definition and its configured reward instead of a bundled seed', async () => {
+  await signOut(auth)
+  await signInAnonymously(auth)
+  const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+  const id = 'catalogue-only-demo'
+  const definition = { ...CHALLENGES[1], id, objective: 'A remote demo quest', criteria: { target: 1, activity: 'simulated_purchase' }, reward: { kind: 'points', points: 7 } }
+  const ref = getFirestore().collection('challenges').doc(id)
+  await ref.set(definition)
+  const join = await ops.advanceChallengeTrailProgress({ requestId: crypto.randomUUID(), payload: { event: { kind: 'challenge_join', challengeId: id } } })
+  expect(join.ok).toBe(true)
+  const purchase = await ops.commitSimulatedPurchase({ requestId: crypto.randomUUID(), payload: {
+    merchantId: 'm3', amountCents: 100, allocation: { ...allocation(), otherCents: 100 },
+  } })
+  expect(purchase.ok).toBe(true)
+  expect((await owner.collection('challengeProgress').doc(id).get()).data()).toMatchObject({ progress: 1, status: 'completed' })
+  const awards = await owner.collection('pointEvents').where('reason', '==', 'Completed challenge A remote demo quest').get()
+  expect(awards.size).toBe(1)
+  expect(awards.docs[0].data().points).toBe(7)
+  await ref.delete()
+}, 30000)
+
+test('the seed script creates only missing definitions and preserves edited catalogue and user records on replay', async () => {
+  const db = getFirestore()
+  const edited = db.collection('challenges').doc('demo-ten-tastes')
+  const missing = db.collection('challenges').doc('demo-one-more-bite')
+  await edited.update({ description: 'An existing demo description that must survive seeding.' })
+  await missing.delete()
+  const owner = db.doc('users/seed-check/challengeProgress/demo-ten-tastes')
+  await owner.set({ status: 'abandoned', progress: 4 })
+  for (const expected of [1, 0]) {
+    const run = spawnSync(process.execPath, ['functions/scripts/seed-demo-challenges.cjs', 'demo-hawkeryeatwhere'], {
+      cwd: process.cwd(), env: process.env, encoding: 'utf8', timeout: 20000,
+    })
+    expect(run.status, run.stderr).toBe(0)
+    expect(run.stdout).toContain(`Created ${expected} challenge definitions`)
+  }
+  expect((await edited.get()).data()?.description).toBe('An existing demo description that must survive seeding.')
+  expect((await missing.get()).exists).toBe(true)
+  expect((await owner.get()).data()).toEqual({ status: 'abandoned', progress: 4 })
+}, 60000)

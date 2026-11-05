@@ -5,6 +5,8 @@ import * as L from 'leaflet'
 import { getDirections } from '../src/features/search/directions'
 import TrailStopsMap from '../src/features/trails/TrailStopsMap'
 
+const location = vi.hoisted(() => ({ cached: vi.fn(), request: vi.fn() }))
+vi.mock('../src/features/search/locationSession', () => ({ cachedDeviceLocation: location.cached, requestDeviceLocation: location.request }))
 vi.mock('../src/features/search/directions', () => ({ getDirections: vi.fn() }))
 const points = [
   { stopId: 'a', order: 1, name: 'First centre', latitude: 1.3, longitude: 103.8 },
@@ -15,12 +17,21 @@ let resize!: ResizeObserverCallback
 const route = { points: [[1.3, 103.8], [1.31, 103.81]] as [number, number][], distance: 500, duration: 300, steps: [] }
 let oldSvg: boolean
 beforeEach(() => {
+  location.cached.mockReset().mockReturnValue(null)
+  location.request.mockReset().mockResolvedValue(null)
+  vi.stubGlobal('navigator', { permissions: { query: vi.fn().mockResolvedValue({ state: 'prompt' }) } })
   oldSvg = L.Browser.svg
   L.Browser.svg = true
   vi.mocked(getDirections).mockReset().mockResolvedValue(route)
   vi.stubGlobal('ResizeObserver', class { constructor(callback: ResizeObserverCallback) { resize = callback } observe() {} disconnect() {} })
 })
 afterEach(() => { cleanup(); L.Browser.svg = oldSvg; vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+function showMap() {
+  const element = screen.getByRole('region', { name: /Map of .* trail stops/ })
+  Object.defineProperties(element, { clientWidth: { configurable: true, value: 320 }, clientHeight: { configurable: true, value: 260 } })
+  act(() => { resize([], {} as ResizeObserver) })
+}
 
 test('walking routes connect every ordered stop and completion changes do not refetch routes', async () => {
   const view = render(<TrailStopsMap points={points} />)
@@ -50,8 +61,8 @@ test('resizing the modal invalidates size and refits padded checkpoint and route
   const map = screen.getByRole('region', { name: 'Map of 3 trail stops' })
   Object.defineProperties(map, { clientWidth: { configurable: true, value: 320 }, clientHeight: { configurable: true, value: 260 } })
   act(() => { resize([], {} as ResizeObserver) })
-  expect(fit).toHaveBeenLastCalledWith(expect.anything(), { padding: [32, 32], maxZoom: 14, animate: false })
-  expect(fit.mock.calls.at(-1)![0]).toEqual(L.latLngBounds([[1.3, 103.8], [1.32, 103.82]]).pad(0.2))
+  expect(fit).toHaveBeenLastCalledWith(expect.anything(), { padding: [28, 28], maxZoom: 16, animate: false })
+  expect(fit.mock.calls.at(-1)![0]).toEqual(L.latLngBounds([[1.3, 103.8], [1.32, 103.82]]).pad(0.1))
 })
 
 test('switching travel modes clears stale geometry and can recover a failed section', async () => {
@@ -85,4 +96,77 @@ test('a late walking result cannot replace the currently selected car route', as
   await act(async () => { finishWalk({ ...route, distance: 9999 }) })
   expect(screen.getByText('2.0 km between checkpoints.')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Car', exact: true }).getAttribute('aria-pressed')).toBe('true')
+})
+
+
+test('fullscreen retains the map, travel mode and route and Escape restores inline view and focus', async () => {
+  const removeMap = vi.spyOn(L.Map.prototype, 'remove')
+  const view = render(<TrailStopsMap points={points} />)
+  await screen.findByText('1.0 km between checkpoints.')
+  fireEvent.click(screen.getByRole('button', { name: 'Car', exact: true }))
+  await screen.findByText('1.0 km between checkpoints.')
+  const expand = screen.getByRole('button', { name: 'View trail map fullscreen' })
+  expand.focus()
+  const element = screen.getByRole('region', { name: 'Map of 3 trail stops' })
+  const calls = vi.mocked(getDirections).mock.calls.length
+  fireEvent.click(expand)
+  const dialog = screen.getByRole('dialog', { name: 'Trail route map' })
+  expect(dialog.classList.contains('is-expanded')).toBe(true)
+  expect(screen.getByRole('region', { name: 'Map of 3 trail stops' })).toBe(element)
+  expect(screen.getByRole('button', { name: 'Car', exact: true }).getAttribute('aria-pressed')).toBe('true')
+  expect(vi.mocked(getDirections).mock.calls.length).toBe(calls)
+  const cancel = new Event('cancel', { cancelable: true, bubbles: true })
+  fireEvent(dialog, cancel)
+  expect(cancel.defaultPrevented).toBe(true)
+  expect(screen.queryByRole('dialog', { name: 'Trail route map' })).toBeNull()
+  expect(screen.getByRole('region', { name: 'Map of 3 trail stops' })).toBe(element)
+  expect(document.activeElement).toBe(expand)
+  expect(view.container.querySelector('.trails-map-credit')).toBeTruthy()
+  expect(removeMap).not.toHaveBeenCalled()
+})
+
+test('known location gets the shared marker, while explicit centring refreshes coordinates and handles denial', async () => {
+  location.cached.mockReturnValue({ latitude: 1.3, longitude: 103.8 })
+  const fly = vi.spyOn(L.Map.prototype, 'flyTo').mockImplementation(function () { return this })
+  const view = render(<TrailStopsMap points={points.slice(0, 1)} />)
+  showMap()
+  expect(view.container.querySelectorAll('.search-device-marker')).toHaveLength(1)
+  expect(view.container.querySelector('.search-device-marker [aria-label="Your location"]')).toBeTruthy()
+  expect(location.request).not.toHaveBeenCalled()
+  let finish!: (value: { latitude: number; longitude: number } | null) => void
+  location.request.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const focus = screen.getByRole('button', { name: 'Centre on my location' })
+  fireEvent.click(focus)
+  expect(focus.getAttribute('aria-busy')).toBe('true')
+  expect(focus.hasAttribute('disabled')).toBe(true)
+  await act(async () => { finish({ latitude: 1.31, longitude: 103.81 }) })
+  expect(fly).toHaveBeenCalledWith([1.31, 103.81], 16, expect.anything())
+  expect(view.container.querySelectorAll('.search-device-marker')).toHaveLength(1)
+  location.request.mockResolvedValueOnce(null)
+  fireEvent.click(focus)
+  expect(await screen.findByText(/Location is unavailable/)).toBeTruthy()
+  expect(focus.hasAttribute('disabled')).toBe(false)
+  expect(view.container.querySelectorAll('.search-device-marker')).toHaveLength(1)
+})
+
+test('opening a trail does not prompt for location without permission, and pins use smaller icons', async () => {
+  const markers = vi.spyOn(L.Marker.prototype, 'addTo')
+  render(<TrailStopsMap points={points.slice(0, 1)} />)
+  await act(async () => {})
+  expect(location.request).not.toHaveBeenCalled()
+  const pin = markers.mock.contexts.find(marker => marker.options.title?.startsWith('Stop 1'))!
+  expect(pin.options.icon?.options.iconSize).toEqual([26, 26])
+  expect(pin.options.icon?.options.iconAnchor).toEqual([13, 13])
+})
+
+test('previously granted location is loaded without prompting and markers disappear with the map', async () => {
+  Object.assign(navigator, { permissions: { query: vi.fn().mockResolvedValue({ state: 'granted' }) } })
+  location.request.mockResolvedValue({ latitude: 1.3, longitude: 103.8 })
+  const remove = vi.spyOn(L.Marker.prototype, 'remove')
+  const view = render(<TrailStopsMap points={points.slice(0, 1)} />)
+  showMap()
+  await waitFor(() => expect(view.container.querySelector('.search-device-marker')).toBeTruthy())
+  expect(location.request).toHaveBeenCalledOnce()
+  view.unmount()
+  expect(remove).toHaveBeenCalled()
 })
