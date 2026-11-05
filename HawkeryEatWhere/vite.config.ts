@@ -28,7 +28,7 @@ function devCentreDataEndpoint(liveCentres: boolean): Plugin {
       if (!liveCentres) return
       server.middlewares.use('/api/centre-data', (_request, response) => {
         void (async () => {
-          const { buildCentreDataResponse } = await import('./api/centreDataPayload.ts')
+          const { buildCentreDataResponse } = await import('./server/centreDataPayload.ts')
 
           if (!cache || Date.now() - cache.at > CACHE_TTL_MS) {
             const result = await buildCentreDataResponse()

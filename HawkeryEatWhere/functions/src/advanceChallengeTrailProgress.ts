@@ -10,14 +10,14 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { Timestamp, getFirestore } from 'firebase-admin/firestore'
 import type { DocumentData, DocumentReference, Firestore, SetOptions, Transaction } from 'firebase-admin/firestore'
 import type { AdvanceProgressResult, OperationResult, ProgressEvent } from '../../src/contract/featureInterfaces'
-import { merchantSeed } from '../../src/features/qrpayment/merchantSeed'
+import { merchantSeed, type Merchant } from '../../src/features/qrpayment/merchantSeed'
 import { awardPointsInTransaction } from './rewards'
 import type { PurchaseProgressHook } from './qrpayment'
 import { evaluateChallenge } from '../../src/features/trails/evaluateChallenge'
 import { reconcileTrail } from '../../src/features/trails/reconcileTrail'
 import { resolvePurchaseStop } from '../../src/features/trails/resolvePurchaseStop'
 import { STREAK_WINDOW_MS, streakTransition } from '../../src/features/trails/streakTransition'
-import { CHALLENGES, type Challenge } from '../../src/features/trails/challengeSeed'
+import { parseChallenge, type Challenge } from '../../src/features/trails/challengeSeed'
 import { TRAILS, type RewardSpec, type Trail } from '../../src/features/trails/trailSeed'
 import { trailStopPoints } from '../../src/features/trails/trailRewards'
 
@@ -26,7 +26,7 @@ const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]+$/
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
 
 type TrailStatus = 'active' | 'paused' | 'completed' | 'abandoned' | 'expired'
-type ChallengeStatus = 'joined' | 'active' | 'completed' | 'expired'
+type ChallengeStatus = 'joined' | 'active' | 'completed' | 'expired' | 'abandoned'
 type TransitionTarget = 'paused' | 'active' | 'abandoned'
 type Reward = AdvanceProgressResult['rewardGranted']
 
@@ -43,6 +43,9 @@ export type ProgressContext = {
   awards: { points: number, reason: string }[],
   // True once a stop was newly recorded, so the caller can count the visit and the streak.
   stopRecorded: boolean,
+  visitedCentreId?: string,
+  completedTrail?: boolean,
+  challenges?: Challenge[],
 }
 
 // Firestore transactions need every read before the first write. Several events in one commit
@@ -62,8 +65,8 @@ function openProgress(tx: Transaction, db: Firestore, uid: string, requestId: st
 
 // Events that follow a newly recorded check-in. A trail check-in is a centre visit and a
 // qualifying recurring activity for the dining streak.
-const checkInFollowUps = (nowMs: number): ProgressEvent[] => [
-  ...CHALLENGES
+const checkInFollowUps = (nowMs: number, challenges: Challenge[]): ProgressEvent[] => [
+  ...challenges
     .filter((c) => c.criteria.activity === 'centre_visit')
     .map((c): ProgressEvent => ({ kind: 'challenge_activity', challengeId: c.id, activity: 'centre_visit' })),
   { kind: 'streak_activity', occurredAtMs: nowMs },
@@ -107,7 +110,7 @@ function parseClientEvent(raw: unknown): ProgressEvent | null {
   if (kind === 'stop_checkin' && isId(trailId) && isId(stopId) && typeof withinRadius === 'boolean') {
     return { kind, trailId, stopId, withinRadius }
   }
-  if (kind === 'challenge_join' && isId(challengeId)) {
+  if ((kind === 'challenge_join' || kind === 'challenge_leave') && isId(challengeId)) {
     return { kind, challengeId }
   }
   return null
@@ -119,8 +122,17 @@ function findTrail(trailId: string): Trail {
   return trail
 }
 
-function findChallenge(challengeId: string): Challenge {
-  const challenge = CHALLENGES.find((c) => c.id === challengeId)
+// Reads and validates catalogue definitions within the same transaction as progress and rewards.
+async function challengeDefinitions(ctx: ProgressContext): Promise<Challenge[]> {
+  if (!ctx.challenges) {
+    const snapshot = await ctx.tx.get(ctx.db.collection('challenges'))
+    ctx.challenges = snapshot.docs.map(doc => parseChallenge(doc.id, doc.data()))
+  }
+  return ctx.challenges
+}
+
+async function findChallenge(ctx: ProgressContext, challengeId: string): Promise<Challenge> {
+  const challenge = (await challengeDefinitions(ctx)).find(c => c.id === challengeId)
   if (!challenge) throw new Rejection('This challenge does not exist.')
   return challenge
 }
@@ -139,13 +151,31 @@ async function grantReward(ctx: ProgressContext, reward: RewardSpec, reason: str
     ctx.awards.push({ points: reward.points, reason })
     return { kind: 'points', points: reward.points }
   }
-  // Badge write is a plain set. It runs before the status write and makes no read after this point.
-  ctx.tx.set(
-    ctx.db.doc(`users/${ctx.uid}/badges/${reward.badgeId}`),
-    { badgeId: reward.badgeId, earnedAt: Timestamp.fromMillis(ctx.nowMs) },
-    { merge: true },
-  )
+  await grantBadge(ctx, reward.badgeId)
   return { kind: 'badge', badgeId: reward.badgeId }
+}
+
+// Preserve the first earned timestamp. Deferred writes keep all reads before the transaction flush.
+async function grantBadge(ctx: ProgressContext, badgeId: string): Promise<void> {
+  const ref = ctx.db.doc(`users/${ctx.uid}/badges/${badgeId}`)
+  if ((await ctx.tx.get(ref)).exists) return
+  ctx.tx.set(ref, { badgeId, earnedAt: Timestamp.fromMillis(ctx.nowMs) })
+}
+
+// Counts only trusted committed purchases and distinct NEA centres, never raw location coordinates.
+// The enclosing purchase or check in marker prevents request replays from advancing these counters.
+async function recordBadgeActivity(ctx: ProgressContext, merchant?: Merchant): Promise<void> {
+  const ref = ctx.db.doc(`users/${ctx.uid}/progress/badges`)
+  const saved = (await ctx.tx.get(ref)).data() as { drinkPurchases?: number, centreIds?: string[] } | undefined
+  const centreIds = new Set(saved?.centreIds ?? [])
+  const centreId = ctx.visitedCentreId ?? merchant?.hawkerCentreId
+  if (centreId?.startsWith('nea_')) centreIds.add(centreId)
+  const drinkPurchases = (saved?.drinkPurchases ?? 0) + (merchant?.isDrinkStall ? 1 : 0)
+  if (merchant) await grantBadge(ctx, 'b_first_bite')
+  if (drinkPurchases >= 10) await grantBadge(ctx, 'b_kopi')
+  if (centreIds.size >= 5) await grantBadge(ctx, 'b_explorer')
+  if (ctx.completedTrail) await grantBadge(ctx, 'b_trailblazer')
+  ctx.tx.set(ref, { drinkPurchases, centreIds: [...centreIds] })
 }
 
 // Starts a trail. Enforces the validity window, one open trail, and no restart of a completed trail.
@@ -268,6 +298,7 @@ async function completeStop(ctx: ProgressContext, def: Trail, stopId: string): P
   if (trail.completedStopIds.includes(stopId)) return noChange(def.id)
 
   ctx.stopRecorded = true
+  ctx.visitedCentreId = def.stops.find(stop => stop.stopId === stopId)!.centreId
   const rewardedStopIds = trail.rewardedStopIds ?? trail.completedStopIds
   const stopPointsGranted = rewardedStopIds.includes(stopId) ? 0 : trailStopPoints(def, stopId)
   if (stopPointsGranted > 0) ctx.awards.push({ points: stopPointsGranted, reason: `Trail stop ${def.name}, ${stopId}` })
@@ -288,6 +319,7 @@ async function completeStop(ctx: ProgressContext, def: Trail, stopId: string): P
 
   // Status moves to completed in the same commit as the reward, so a second check-in cannot reward again.
   // Point totals are paid at stops. Only a configured badge is awarded at completion.
+  ctx.completedTrail = true
   const rewardGranted = def.reward.kind === 'badge' ? await grantReward(ctx, def.reward, `Completed trail ${def.name}`) : NO_REWARD
   ctx.tx.set(
     ref,
@@ -303,19 +335,35 @@ async function completeStop(ctx: ProgressContext, def: Trail, stopId: string): P
 }
 
 // Enrols the user in a challenge. A second join is rejected, so there is at most one progress record per challenge.
+// Rejoining an abandoned challenge preserves its progress and distinct centre identifiers.
 async function joinChallenge(ctx: ProgressContext, challengeId: string): Promise<AdvanceProgressResult> {
-  const def = findChallenge(challengeId)
+  const def = await findChallenge(ctx, challengeId)
   if (ctx.nowMs > def.expiryMs) throw new Rejection('This challenge is no longer available.')
 
   const ref = challengeRef(ctx, def.id)
-  if ((await ctx.tx.get(ref)).exists) throw new Rejection('You have already joined this challenge.')
+  const existing = (await ctx.tx.get(ref)).data() as { status: ChallengeStatus, progress: number } | undefined
+  if (existing && existing.status !== 'abandoned') throw new Rejection('You have already joined this challenge.')
 
   ctx.tx.set(ref, {
     challengeId: def.id,
-    progress: 0,
+    progress: existing?.progress ?? 0,
     status: 'joined' as ChallengeStatus,
     joinedAt: Timestamp.fromMillis(ctx.nowMs),
-  })
+    abandonedAt: null,
+  }, { merge: true })
+  return noChange(def.id)
+}
+
+// Leaves an unfinished challenge without deleting progress or any earned rewards.
+async function leaveChallenge(ctx: ProgressContext, challengeId: string): Promise<AdvanceProgressResult> {
+  const def = await findChallenge(ctx, challengeId)
+  if (ctx.nowMs > def.expiryMs) throw new Rejection('This challenge is no longer available.')
+  const ref = challengeRef(ctx, def.id)
+  const existing = (await ctx.tx.get(ref)).data() as { status: ChallengeStatus } | undefined
+  if (!existing || !['joined', 'active'].includes(existing.status)) {
+    throw new Rejection('Only an active challenge can be left.')
+  }
+  ctx.tx.set(ref, { status: 'abandoned', abandonedAt: Timestamp.fromMillis(ctx.nowMs) }, { merge: true })
   return noChange(def.id)
 }
 
@@ -324,7 +372,7 @@ async function challengeActivity(
   ctx: ProgressContext,
   event: { challengeId: string, activity: string },
 ): Promise<AdvanceProgressResult> {
-  const def = findChallenge(event.challengeId)
+  const def = await findChallenge(ctx, event.challengeId)
   if (event.activity !== def.criteria.activity) return noChange(def.id)
 
   const ref = challengeRef(ctx, def.id)
@@ -335,11 +383,18 @@ async function challengeActivity(
   const current = (snap.data() ?? { progress: 0, status: 'active' }) as {
     progress: number,
     status: ChallengeStatus,
+    centreIds?: string[],
   }
   // A finished challenge never advances again, so its reward is granted only once.
-  if (current.status === 'completed' || current.status === 'expired') return noChange(def.id)
+  // Abandoned challenges ignore activity until the user rejoins.
+  if (current.status === 'completed' || current.status === 'expired' || current.status === 'abandoned') return noChange(def.id)
 
-  const progress = current.progress + 1
+  const centreIds = new Set(current.centreIds ?? [])
+  if (event.activity === 'centre_visit') {
+    if (!ctx.visitedCentreId?.startsWith('nea_') || centreIds.has(ctx.visitedCentreId)) return noChange(def.id)
+    centreIds.add(ctx.visitedCentreId)
+  }
+  const progress = event.activity === 'centre_visit' ? centreIds.size : current.progress + 1
   const evaluation = evaluateChallenge(progress, def.criteria.target, def.expiryMs, ctx.nowMs)
 
   let status: ChallengeStatus = evaluation.expired ? 'expired' : 'active'
@@ -349,7 +404,13 @@ async function challengeActivity(
     status = 'completed'
   }
 
-  ctx.tx.set(ref, { challengeId: def.id, progress, status }, { merge: true })
+  ctx.tx.set(ref, {
+    challengeId: def.id, progress, status,
+    ...(event.activity === 'centre_visit' ? {
+      centreIds: [...centreIds],
+      ...(current.centreIds === undefined && current.progress > 0 ? { legacyProgress: current.progress } : {}),
+    } : {}),
+  }, { merge: true })
   return { progressId: def.id, completed: evaluation.completed, rewardGranted }
 }
 
@@ -360,12 +421,16 @@ async function streakActivity(
 ): Promise<AdvanceProgressResult> {
   const ref = ctx.db.doc(`users/${ctx.uid}/streak/dining`)
   const snap = await ctx.tx.get(ref)
-  const data = snap.data() as { count: number, lastActivityMs: number } | undefined
-  const lastActivityMs = data ? data.lastActivityMs : null
-  const count = data ? data.count : 0
-
-  const next = streakTransition(lastActivityMs, event.occurredAtMs, count, STREAK_WINDOW_MS)
-  ctx.tx.set(ref, { count: next, lastActivityMs: event.occurredAtMs })
+  const data = snap.data() as { count: number, lastActivityMs: number, lastDay?: string } | undefined
+  // Legacy counts measured activities, not days. Preserve that total without treating it as verified daily progress.
+  const verified = Boolean(data?.lastDay)
+  const next = streakTransition(verified ? data!.lastActivityMs : null, event.occurredAtMs, verified ? data!.count : 0, STREAK_WINDOW_MS)
+  const lastDay = new Date(event.occurredAtMs + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  ctx.tx.set(ref, {
+    count: next, lastActivityMs: event.occurredAtMs, lastDay,
+    ...(data && !verified ? { legacyActivityCount: data.count } : {}),
+  }, { merge: true })
+  if (next >= 30) await grantBadge(ctx, 'b_regular')
   return { progressId: 'dining', completed: false, rewardGranted: NO_REWARD, streakCount: next }
 }
 
@@ -387,6 +452,8 @@ export async function applyProgressEvent(
       return purchaseStop(ctx, event)
     case 'challenge_join':
       return joinChallenge(ctx, event.challengeId)
+    case 'challenge_leave':
+      return leaveChallenge(ctx, event.challengeId)
     case 'challenge_activity':
       return challengeActivity(ctx, event)
     case 'streak_activity':
@@ -397,7 +464,8 @@ export async function applyProgressEvent(
 /**
  * Purchase progress hook for commitSimulatedPurchase (R6, R10, R12).
  * Inside the purchase transaction it completes a qualifying stop of the active trail, advances
- * purchase challenges, and advances the dining streak. Reads happen now. Writes wait for apply,
+ * purchase challenges, advances the daily dining streak and awards purchase and visit badges.
+ * Trusted merchant catalogue metadata identifies drink stalls and NEA centres. Reads happen now. Writes wait for apply,
  * which the purchase calls after its own writes. Bonus points are returned so the purchase adds
  * them to the single points write it already makes, and their history entries are written here.
  * Any thrown error aborts the purchase too, keeping progress and purchase all or nothing.
@@ -416,7 +484,7 @@ export const trailsPurchaseHook: PurchaseProgressHook = async (transaction, uid,
   if (merchant && activeTrailId && TRAILS.some((t) => t.id === activeTrailId)) {
     events.push({ kind: 'stop_purchase', trailId: activeTrailId, centreId: merchant.centreId })
   }
-  for (const c of CHALLENGES.filter((c) => c.criteria.activity === 'simulated_purchase')) {
+  for (const c of (await challengeDefinitions(ctx)).filter((c) => c.criteria.activity === 'simulated_purchase')) {
     events.push({ kind: 'challenge_activity', challengeId: c.id, activity: 'simulated_purchase' })
   }
   events.push({ kind: 'streak_activity', occurredAtMs: nowMs })
@@ -426,6 +494,8 @@ export const trailsPurchaseHook: PurchaseProgressHook = async (transaction, uid,
     const result = await applyProgressEvent(ctx, event)
     if (event.kind === 'stop_purchase' && ctx.stopRecorded) progressId = result.progressId
   }
+
+  await recordBadgeActivity(ctx, merchant)
 
   const owner = db.collection('users').doc(uid)
   return {
@@ -472,7 +542,8 @@ export const advanceChallengeTrailProgress = onCall(
 
         const applied = await applyProgressEvent(ctx, event)
         if (ctx.stopRecorded) {
-          for (const followUp of checkInFollowUps(nowMs)) await applyProgressEvent(ctx, followUp)
+          await recordBadgeActivity(ctx)
+          for (const followUp of checkInFollowUps(nowMs, await challengeDefinitions(ctx))) await applyProgressEvent(ctx, followUp)
         }
         // Points read last, then every queued write lands in this one transaction.
         if (ctx.awards.length) {

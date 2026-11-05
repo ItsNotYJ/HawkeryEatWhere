@@ -398,6 +398,7 @@ function SearchScreen({ onBack, initialQuery = '', initialSaved = false, initial
   // Save or remove a centre. A failed write reports the error and leaves the stored
   // favourites and the strip unchanged.
   async function toggleFavourite(centre: CentreRecord) {
+    if (favouritePendingId !== null) return
     if (!user) {
       setFavouriteError('Sign in to save centres.')
       return
@@ -614,7 +615,7 @@ function SearchScreen({ onBack, initialQuery = '', initialSaved = false, initial
         </div>
         {suggestionMessage ? <p className="search-location-feedback" role="status">{suggestionMessage}{shownSuggestions.length > 0 ? <button type="button" onClick={restartSuggestions}>Start again</button> : null}</p> : null}
         {openPanel === 'saved' ? <div className="search-saved-panel">{data || merchants.length > 0
-          ? <FavouritesStrip favourites={favourites} centresById={centresById} availabilityOf={availabilityOf} status={favouritesStatus} onOpen={showCentreDetails} />
+          ? <FavouritesStrip onRemove={centre => void toggleFavourite(centre)} pendingId={favouritePendingId} error={favouriteError} favourites={favourites} centresById={centresById} availabilityOf={availabilityOf} status={favouritesStatus} onOpen={showCentreDetails} />
           : <p className="search-status">{loadStatus === 'error' ? 'Centre details are unavailable.' : 'Loading saved locations...'}</p>
         }</div> : null}
         {openPanel === 'results' || (openPanel === null && !suggestionMessage && (!suggestionsOpen || suggestions.length === 0) && (loadStatus !== 'ready' || results.length === 0)) ? <div className="search-bottom">{bottomBand()}</div> : null}

@@ -1,2 +1,7 @@
 .search-device-marker { display: grid; place-items: center; border: 2px solid var(--color-ink); border-radius: 50%; background: #D5A21C; box-shadow: 0 0 0 4px rgb(213 162 28 / 25%); }
 .search-device-marker span { width: 6px; height: 6px; border-radius: 50%; background: var(--color-ink); }
+
+.search-device-marker::before { content: ''; position: absolute; inset: -26px; border: 2px solid #D5A21C; border-radius: 50%; background: rgb(213 162 28 / 12%); pointer-events: none; animation: device-location-pulse 2s ease-out infinite; }
+.search-device-marker span { position: relative; z-index: 1; }
+@keyframes device-location-pulse { from { transform: scale(0.55); opacity: 0.7; } to { transform: scale(1.2); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .search-device-marker::before { animation: none; opacity: 0.35; } }

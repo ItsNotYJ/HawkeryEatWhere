@@ -142,6 +142,10 @@ function TrailDetails({ trail, userTrail, openTrail, now, busy, ready, feedback,
 
   const completedCount = trail.stops.filter((s) => done.has(s.stopId)).length
   const isActive = actionStatus === 'active'
+  const pendingStopId = pending?.event.kind === 'stop_checkin' ? pending.event.stopId : null
+  const nextStopIndex = trail.stops.findIndex(stop => pendingStopId ? stop.stopId === pendingStopId : !done.has(stop.stopId))
+  const nextStop = trail.stops[nextStopIndex]
+  const checkingIn = locatingStop !== null || pendingKind === 'stop_checkin'
 
   return createPortal(
     <dialog ref={dialog} className="trails trails-overlay" aria-labelledby="trail-details-title" aria-modal="true"
@@ -186,6 +190,12 @@ function TrailDetails({ trail, userTrail, openTrail, now, busy, ready, feedback,
             <FeedbackLine feedback={feedback} />
 
             <div className="trails-buttons trails-action-buttons">
+              {isActive && nextStop && <button type="button" className="trails-primary trails-check-in" data-stop={nextStopIndex + 1}
+                aria-busy={checkingIn} disabled={locked || !centres.has(nextStop.centreId)}
+                onClick={() => void checkIn(nextStop.stopId, nextStop.centreId, nextStop.checkInRadiusMeters)}>
+                {checkingIn ? <span className="trails-button-spinner" aria-hidden="true" /> : <span className="trails-check-in-number" aria-hidden="true">{nextStopIndex + 1}</span>}
+                {locatingStop ? 'Finding your location…' : pendingKind === 'stop_checkin' ? 'Checking in…' : `Check in at stop ${nextStopIndex + 1}`}
+              </button>}
               {canStart && (startBlock
                 ? <p className="trails-note">{startBlock}</p>
                 : <button type="button" className="trails-primary trails-start" aria-busy={pendingKind === 'trail_start'} disabled={locked} onClick={() => void act({ kind: 'trail_start', trailId: trail.id })}>
@@ -240,16 +250,6 @@ function TrailDetails({ trail, userTrail, openTrail, now, busy, ready, feedback,
                       <p className="trails-stop-state">{stopDone ? 'Completed' : 'Not completed'} · {trailStopPoints(trail, stop.stopId)} points</p>
                       <p className="trails-meta">{stop.location.address} · {stop.location.source}</p>
                       {stop.qualifyingPurchase && <p className="trails-meta">Or: {stop.qualifyingPurchase.description}.</p>}
-                      {isActive && !stopDone && (
-                        <button
-                          type="button"
-                          className="trails-secondary"
-                          disabled={locked || locatingStop !== null || !centre}
-                          onClick={() => void checkIn(stop.stopId, stop.centreId, stop.checkInRadiusMeters)}
-                        >
-                          {locatingStop === stop.stopId ? 'Finding your location…' : `Check in at stop ${i + 1}`}
-                        </button>
-                      )}
                     </div>
                   </li>
                 )

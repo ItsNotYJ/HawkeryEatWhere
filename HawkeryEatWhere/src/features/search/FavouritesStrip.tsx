@@ -11,6 +11,9 @@ export type FavouritesStripProps = {
   centresById: Map<string, CentreRecord>
   availabilityOf: (centre: CentreRecord) => Availability
   status: 'loading' | 'ready' | 'error'
+  onRemove: (centre: CentreRecord) => void
+  pendingId: string | null
+  error: string | null
   onOpen: (centreId: string) => void
 }
 
@@ -20,6 +23,9 @@ function FavouritesStrip({
   availabilityOf,
   status,
   onOpen,
+  onRemove,
+  pendingId,
+  error,
 }: FavouritesStripProps) {
   const resolved = favourites
     .map((favourite) => centresById.get(favourite.centreId))
@@ -44,7 +50,7 @@ function FavouritesStrip({
       ) : (
         <ul className="favourites-list">
           {resolved.map((centre) => (
-            <li key={centre.id}>
+            <li key={centre.id} className="favourite-row">
               <button type="button" className="favourite-item" aria-label={`View Details for ${centre.name}`} onClick={() => onOpen(centre.id)}>
                 <span className="favourite-summary">
                   <span className="favourite-name">{centre.name}</span>
@@ -55,10 +61,15 @@ function FavouritesStrip({
                 </span>
                 <span className="favourite-action">View Details</span>
               </button>
+              <button type="button" className="favourite-remove" aria-label={`Unfavourite ${centre.name}`}
+                disabled={pendingId !== null} aria-busy={pendingId === centre.id} onClick={() => onRemove(centre)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z" /></svg>
+              </button>
             </li>
           ))}
         </ul>
       )}
+      {error && <p className="search-error" role="alert">{error}</p>}
     </section>
   )
 }
