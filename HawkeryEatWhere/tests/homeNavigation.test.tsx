@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import HomeScreen from '../src/features/home/HomeScreen'
 
+vi.mock('../src/features/trails/TrailsScreen', () => ({ default: ({ initialView }: { initialView: string }) => <h1>Trails {initialView}</h1> }))
 vi.mock('../src/features/qrpayment/cdcQrService', () => ({ hasMerchantAccess: async () => false }))
 const mocks = vi.hoisted(() => ({
   retry: vi.fn(),
@@ -69,8 +70,6 @@ test('loading and unavailable points do not show a fabricated balance or block d
 
 test('personal voucher and points shortcuts open their own rewards sections', () => {
   render(<HomeScreen />)
-  expect(screen.getByRole('button', { name: /MyChallenges/ }).hasAttribute('disabled')).toBe(true)
-  expect(screen.getByRole('button', { name: /MyTrails/ }).hasAttribute('disabled')).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: /MyVouchers/ }))
   expect(screen.getByText('Wallet')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Home', exact: true }))
@@ -82,4 +81,17 @@ test('featured voucher opens its specific reward details', () => {
   render(<HomeScreen />)
   fireEvent.click(screen.getByRole('button', { name: 'View $10 FairPrice Voucher' }))
   expect(screen.getByText('r_fairprice_10')).toBeTruthy()
+})
+
+test('home shortcuts open Challenges and Explore, while main navigation resets to Explore', () => {
+  render(<HomeScreen />)
+  fireEvent.click(screen.getByRole('button', { name: /MyChallenges/ }))
+  expect(screen.getByRole('heading', { name: 'Trails Challenges' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Home', exact: true }))
+  fireEvent.click(screen.getByRole('button', { name: /MyTrails/ }))
+  expect(screen.getByRole('heading', { name: 'Trails Explore' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Home', exact: true }))
+  fireEvent.click(screen.getByRole('button', { name: /MyChallenges/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Trails', exact: true }))
+  expect(screen.getByRole('heading', { name: 'Trails Explore' })).toBeTruthy()
 })

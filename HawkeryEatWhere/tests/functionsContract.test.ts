@@ -101,8 +101,8 @@ test('Trail check-ins complete once and grant the configured points reward', asy
   expect((await owner.collection('userTrails').doc('trail-classics').get()).data()?.status).toBe('completed')
   expect((await owner.collection('loyalty').doc('points').get()).data()?.pointsBalance).toBe(trailTotalPoints(TRAILS[0]))
   expect((await owner.collection('pointEvents').get()).size).toBe(3)
-  // Each newly recorded check-in also counts once toward the dining streak. Coordinates are never stored.
-  expect((await owner.collection('streak').doc('dining').get()).data()?.count).toBe(3)
+  // Same day check ins count as one dining day. Coordinates are never stored.
+  expect((await owner.collection('streak').doc('dining').get()).data()?.count).toBe(1)
   expect(JSON.stringify((await owner.collection('userTrails').doc('trail-classics').get()).data())).not.toMatch(/latitude|longitude/)
 }, 30000)
 
@@ -577,3 +577,102 @@ test('start, pause, resume and abandon commit owner trail state in Firestore', a
     expect((await owner.collection('userTrails').doc('trail-classics').get()).data()).toMatchObject({ status: to, completedStopIds: ['stop-1'], rewardedStopIds: ['stop-1'] })
   }
 }, 30000)
+
+
+// Badge awards use the same live callable path as customer purchases and check ins.
+test('purchases award First Bite and Kopi once, while replayed and rejected purchases do not advance badges', async () => {
+  await signOut(auth)
+  await signInAnonymously(auth)
+  const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+  const purchase = (merchantId: string, requestId = crypto.randomUUID()) => ops.commitSimulatedPurchase({
+    requestId, payload: { merchantId, amountCents: 100, allocation: { ...allocation(), otherCents: 100 } },
+  })
+  expect((await purchase('m2')).ok).toBe(true)
+  const first = (await owner.collection('badges').doc('b_first_bite').get()).data()!
+  expect(first.earnedAt).toBeTruthy()
+  expect((await owner.collection('progress').doc('badges').get()).data()).toMatchObject({ drinkPurchases: 0, centreIds: ['nea_119379'] })
+  for (let i = 0; i < 9; i++) expect((await purchase('m3')).ok).toBe(true)
+  expect((await owner.collection('badges').doc('b_kopi').get()).exists).toBe(false)
+  const requestId = crypto.randomUUID()
+  const both = await Promise.all([purchase('m3', requestId), purchase('m3', requestId)])
+  expect(both[0]).toEqual(both[1])
+  expect(both[0].ok).toBe(true)
+  expect((await owner.collection('badges').doc('b_kopi').get()).exists).toBe(true)
+  expect((await owner.collection('progress').doc('badges').get()).data()?.drinkPurchases).toBe(10)
+  expect((await owner.collection('streak').doc('dining').get()).data()?.count).toBe(1)
+  expect((await owner.collection('badges').doc('b_first_bite').get()).data()!.earnedAt.toMillis()).toBe(first.earnedAt.toMillis())
+  const before = (await owner.collection('progress').doc('badges').get()).data()
+  expect((await purchase('unknown-merchant')).ok).toBe(false)
+  expect((await owner.collection('progress').doc('badges').get()).data()).toEqual(before)
+  const other = rules.authenticatedContext('another-owner').firestore()
+  await assertFails(getDoc(doc(other, 'users', owner.id, 'badges', 'b_kopi')))
+  const own = rules.authenticatedContext(owner.id).firestore()
+  await assertFails(setDoc(doc(own, 'users', owner.id, 'badges', 'b_regular'), { earnedAt: new Date() }))
+  await assertFails(setDoc(doc(own, 'users', owner.id, 'progress', 'badges'), { drinkPurchases: 999 }))
+}, 60000)
+
+test('distinct hawker check ins award Explorer, Five Centres and trail completion badges without duplicate visits', async () => {
+  await signOut(auth)
+  await signInAnonymously(auth)
+  const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+  const advance = (event: ProgressEvent, requestId = crypto.randomUUID()) => ops.advanceChallengeTrailProgress({ requestId, payload: { event } })
+  expect((await advance({ kind: 'challenge_join', challengeId: 'challenge-five-visits' })).ok).toBe(true)
+  for (const trailId of ['trail-classics', 'trail-chinatown-kitchens']) {
+    expect((await advance({ kind: 'trail_start', trailId })).ok).toBe(true)
+    for (const stop of TRAILS.find(trail => trail.id === trailId)!.stops) {
+      const event: ProgressEvent = { kind: 'stop_checkin', trailId, stopId: stop.stopId, withinRadius: true }
+      const requestId = crypto.randomUUID()
+      const first = await advance(event, requestId)
+      expect(first.ok).toBe(true)
+      expect(await advance(event, requestId)).toEqual(first)
+    }
+  }
+  const visits = (await owner.collection('progress').doc('badges').get()).data()!.centreIds
+  expect(visits).toHaveLength(5)
+  expect((await owner.collection('challengeProgress').doc('challenge-five-visits').get()).data()).toMatchObject({ progress: 5, status: 'completed' })
+  for (const id of ['b_explorer', 'b_trailblazer', 'badge-five-visits']) expect((await owner.collection('badges').doc(id).get()).exists).toBe(true)
+  expect((await owner.collection('badges').doc('b_first_bite').get()).exists).toBe(false)
+  const completedAt = (await owner.collection('badges').doc('b_trailblazer').get()).data()!.earnedAt.toMillis()
+  expect((await advance({ kind: 'trail_start', trailId: 'trail-heritage-walk' })).ok).toBe(true)
+  for (const stop of TRAILS.find(trail => trail.id === 'trail-heritage-walk')!.stops) {
+    expect((await advance({ kind: 'stop_checkin', trailId: 'trail-heritage-walk', stopId: stop.stopId, withinRadius: true })).ok).toBe(true)
+  }
+  expect((await owner.collection('badges').doc('badge-heritage-walker').get()).exists).toBe(true)
+  expect((await owner.collection('badges').doc('b_trailblazer').get()).data()!.earnedAt.toMillis()).toBe(completedAt)
+}, 60000)
+
+test('Regular requires thirty daily activities and does not accept lapsed or legacy activity totals', async () => {
+  for (const kind of ['daily', 'lapsed', 'legacy']) {
+    await signOut(auth)
+    await signInAnonymously(auth)
+    const owner = getFirestore().collection('users').doc(auth.currentUser!.uid)
+    const singaporeDayStart = Math.floor((Date.now() + 8 * 3600000) / 86400000) * 86400000 - 8 * 3600000
+    const lastActivityMs = kind === 'lapsed' ? Date.now() - 25 * 3600000 : singaporeDayStart - 1
+    await owner.collection('streak').doc('dining').set({
+      count: 29, lastActivityMs,
+      ...(kind !== 'legacy' ? { lastDay: new Date(lastActivityMs + 8 * 3600000).toISOString().slice(0, 10) } : {}),
+    })
+    const result = await ops.commitSimulatedPurchase({ requestId: crypto.randomUUID(), payload: { merchantId: 'm2', amountCents: 100, allocation: { ...allocation(), otherCents: 100 } } })
+    expect(result.ok).toBe(true)
+    expect((await owner.collection('badges').doc('b_regular').get()).exists).toBe(kind === 'daily')
+    expect((await owner.collection('streak').doc('dining').get()).data()?.count).toBe(kind === 'daily' ? 30 : 1)
+    if (kind === 'legacy') expect((await owner.collection('streak').doc('dining').get()).data()?.legacyActivityCount).toBe(29)
+  }
+}, 60000)
+
+
+test('a failed purchase rolls back badges, counters and streak along with the purchase', async () => {
+  const { trailsPurchaseHook } = backendRequire('./lib/functions/src/advanceChallengeTrailProgress.js') as typeof import('../functions/src/advanceChallengeTrailProgress')
+  const uid = `badge-rollback-${crypto.randomUUID()}`
+  const owner = getFirestore().collection('users').doc(uid)
+  const result = await backend.commitPurchase(uid, {
+    requestId: crypto.randomUUID(), payload: { merchantId: 'm3', amountCents: 100, allocation: { ...allocation(), otherCents: 100 } },
+  }, async (...args) => {
+    const progress = await trailsPurchaseHook(...args)
+    return { ...progress, apply: () => { progress.apply(); throw new Error('Abort the purchase after queuing badge writes.') } }
+  })
+  expect(result).toEqual({ ok: false, error: { kind: 'internal' } })
+  for (const name of ['badges', 'progress', 'streak', 'transactions', 'receipts', 'purchaseCommits', 'pointEvents']) {
+    expect((await owner.collection(name).get()).empty).toBe(true)
+  }
+})
