@@ -5,7 +5,7 @@
   "description": "Placeholder Firebase Functions workspace. The five Trusted Cloud Functions are declared here but return a not-implemented error; the real purchase, points, redeem, and progress logic is owned by later feature specs.",
   "main": "lib/functions/src/index.js",
   "engines": {
-    "node": "20"
+    "node": "22"
   },
   "scripts": {
     "build": "tsc",

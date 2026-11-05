@@ -86,6 +86,18 @@ Vercel compiles the API handlers separately after the Vite build. It reads the r
 
 Check the preview on a phone or with mobile device emulation. Desktop widths intentionally display the mobile use notice. Verify sign in, profile loading, favourites, discovery, postal search and one simulated purchase using test data. Check `/api/centre-data` and `/api/gowhere-data?page=0` for JSON responses. If either fails, inspect its Vercel Function logs. Inspect browser console errors separately for Firebase permissions, callable failures and origin restrictions. `npm run preview` serves static build output and does not run the Vercel API handlers.
 
+### Firestore requests blocked in the browser
+
+A Firestore Listen or Write request with `net::ERR_BLOCKED_BY_CLIENT` means the browser client blocked that request. Test the preview in a clean browser profile with extensions disabled. If using Brave, temporarily disable Shields for this site. If that resolves the error, allow Firestore requests for this site in the blocker. Do not loosen Firestore Rules to fix a browser block. Chromium defines this error separately from server permission and Content Security Policy errors.
+
+These requests go directly from the browser to `firestore.googleapis.com`, so Vercel Function logs do not record them. After clearing the browser block, inspect any remaining Firebase error code separately. Preview URLs protected by Vercel Authentication redirect unauthenticated visitors to Vercel sign in, so automated checks need authorized preview access.
+
+Keep integration flags in `.env.development.local` for local development. A plain `.env` also loads during tests and can switch stub tests to network requests. To run focused UI checks while retaining a plain `.env`, override the flags for that command.
+
+```sh
+VITE_USE_REAL_CENTRE_DATA=false VITE_USE_REAL_FUNCTIONS=false VITE_USE_EMULATORS=false npx vitest run tests/favouritesRemoval.test.tsx tests/homeNavigation.test.tsx tests/rewardsPresentation.test.tsx tests/trailsScreen.test.tsx
+```
+
 ## Firestore data and testing
 
 `users/{uid}` stores `displayName` and `createdAt`. The first profile uses the Firebase Authentication email as its display name. Later sign ins preserve a changed name.
@@ -363,3 +375,34 @@ npx firebase deploy --project hawkeryeatwhere-sc2006 --only functions:commitSimu
 Payment status screens now use the normal transaction animations and stored receipts. Merchant inspection reports scanned without consuming value. Confirmation supplies success atomically with its receipt. Expired codes and disconnected listeners show an uncertain status and direct users to check records before retrying. In Brave or a content blocker, allow the app Firestore requests if the browser console reports ERR_BLOCKED_BY_CLIENT for Listen Channel. This browser error does not establish that a payment failed.
 
 Receipt points totals also require the updated commitSimulatedPurchase, redeemCdcQr and redeemVoucherQr Functions. They share the purchase commit code and now save pointsBalanceBefore and pointsBalanceAfter atomically with each receipt. Older persisted receipts use the existing purchase point event when available. No Rules or data migration is required. Embedded receipts use the containing banner close button.
+
+
+## Badge award deployment
+
+Firebase Functions target Node.js 22 through the engines field in functions/package.json. Node.js 20 was decommissioned on 30 October 2026. The Functions lockfile carries the same engine version. Changing the frontend package or local Node installation alone does not change the deployed runtime. For the initial runtime upgrade, redeploy all Functions so existing endpoints also leave Node.js 20.
+
+```sh
+npm --prefix functions run build
+npx firebase deploy --project hawkeryeatwhere-sc2006 --only functions
+```
+
+See [Firebase runtime configuration](https://firebase.google.com/docs/functions/manage-functions#set_nodejs_version).
+
+Badge awards now run inside the same trusted transactions as purchases and trail check ins. Deploy all four Functions below because each payment entry point bundles the shared progress hook. Run these commands from HawkeryEatWhere when ready to deploy.
+
+```sh
+npm --prefix functions run build
+npx firebase deploy --project hawkeryeatwhere-sc2006 --only functions:commitSimulatedPurchase,functions:redeemCdcQr,functions:redeemVoucherQr,functions:advanceChallengeTrailProgress
+```
+
+Redeploy the frontend branch preview as well. Keep VITE_USE_REAL_FUNCTIONS set to true in the Vercel Preview environment for persisted purchases. In browser simulated purchases do not award persisted badges. No Firestore Rules deployment is needed. Existing owner badge reads are allowed and all badge and counter writes remain protected.
+
+First Bite is awarded on a committed simulated purchase. Kopi Connoisseur requires ten committed simulated purchases at a trusted drink stall. Pandan Kopi, merchant m3, is the current drink stall. The prototype has no item quantities, so one qualifying purchase counts once regardless of amount. Forged client merchant attributes do not affect eligibility.
+
+Centre Explorer requires activity at five distinct NEA hawker centres. Qualifying activity is a newly recorded trail check in or a purchase at a trusted hawker merchant with a canonical centre ID. Supermarkets and campus demo locations do not count. Five Centres remains the joined five visits challenge and counts distinct hawker centre check ins after joining. Repeat visits do not advance either unique centre count.
+
+Trailblazer is awarded on completing any full trail. Heritage Walker is awarded on completing East side heritage walk. Regular requires thirty daily qualifying activities. Purchases and new trail check ins both qualify. A Singapore calendar day counts at most once and a gap over twenty four hours restarts the streak.
+
+Existing earned badges and their first earned timestamps are preserved by the new award paths. There is no historical backfill. The new drink and centre counters start from subsequent activity. Legacy streak totals counted activities rather than days. On the next qualifying activity, the server preserves that total as legacyActivityCount and starts verified daily progress at one. An unfinished five visits challenge without stored centre identifiers similarly preserves its old count as legacyProgress and starts distinct centre tracking on its next qualifying check in. Completed challenges and earned badges remain intact.
+
+Acceptance checks use isolated emulator data. Confirm one purchase awards First Bite, ten Pandan Kopi purchases award Kopi Connoisseur, repeats of the same request do not advance counters, failed purchases leave no badges or partial records, five distinct hawker check ins award the explorer badges, and completed trails award their configured badges and Trailblazer. The emulator checks the thirty day boundary using trusted seeded streak records, and the pure rule test checks thirty consecutive dates and same day repeats. Live production and physical location UAT remain separate from these automated checks.

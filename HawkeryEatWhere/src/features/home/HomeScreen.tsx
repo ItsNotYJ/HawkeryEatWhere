@@ -42,6 +42,7 @@ function HomeScreen() {
   const [paymentEntry, setPaymentEntry] = useState<'pay' | 'wallet'>('pay')
   const [centreEntry, setCentreEntry] = useState<string | undefined>()
   const [rewardsEntry, setRewardsEntry] = useState<{ section: 'Vouchers' | 'Wallet' | 'Points'; rewardId?: string }>({ section: 'Vouchers' })
+  const [trailsEntry, setTrailsEntry] = useState<'Explore' | 'Challenges'>('Explore')
   const [merchantAllowed, setMerchantAllowed] = useState(false)
   const [merchantMode, setMerchantMode] = useState(false)
   useEffect(() => {
@@ -54,11 +55,11 @@ function HomeScreen() {
 
   // Maps each selected tab to its screen component.
   const screen = {
-    Home: <HomeDashboard onSearch={(query, saved = false) => { setCentreEntry(undefined); setSearchEntry({ query, saved }); setActivePage('Search') }} onCentre={(id, saved = true) => { setCentreEntry(id); setSearchEntry({ query: '', saved }); setActivePage('Search') }} onWallet={() => { setPaymentEntry('wallet'); setActivePage('Scan QR') }} onRewards={(section = 'Vouchers', rewardId) => { setRewardsEntry({ section, rewardId }); setActivePage('Rewards') }} />,
+    Home: <HomeDashboard onTrails={view => { setTrailsEntry(view); setActivePage('Trails') }} onSearch={(query, saved = false) => { setCentreEntry(undefined); setSearchEntry({ query, saved }); setActivePage('Search') }} onCentre={(id, saved = true) => { setCentreEntry(id); setSearchEntry({ query: '', saved }); setActivePage('Search') }} onWallet={() => { setPaymentEntry('wallet'); setActivePage('Scan QR') }} onRewards={(section = 'Vouchers', rewardId) => { setRewardsEntry({ section, rewardId }); setActivePage('Rewards') }} />,
     Search: <SearchScreen initialQuery={searchEntry.query} initialSaved={searchEntry.saved} initialCentreId={centreEntry} onBack={() => setActivePage('Home')} />,
     'Scan QR': <QRPaymentScreen initialMode={paymentEntry} onBack={warning => { setCameraWarning(warning ?? ''); setActivePage('Home') }} />,
     Rewards: <RewardsScreen initialSection={rewardsEntry.section} initialRewardId={rewardsEntry.rewardId} />,
-    Trails: <TrailsScreen />,
+    Trails: <TrailsScreen key={trailsEntry} initialView={trailsEntry} />,
   }[activePage]
 
   return (
@@ -78,7 +79,7 @@ function HomeScreen() {
             type="button"
             className={`home-nav-item${activePage === page.label ? ' is-active' : ''}`}
             aria-current={activePage === page.label ? 'page' : undefined}
-            onClick={() => { setSearchEntry({ query: '', saved: false }); setCentreEntry(undefined); setPaymentEntry('pay'); setRewardsEntry({ section: 'Vouchers' }); setActivePage(page.label) }}
+            onClick={() => { setSearchEntry({ query: '', saved: false }); setCentreEntry(undefined); setPaymentEntry('pay'); setTrailsEntry('Explore'); setRewardsEntry({ section: 'Vouchers' }); setActivePage(page.label) }}
           >
             <span className="home-nav-icon" aria-hidden="true">{page.icon}</span>
             <span>{page.label}</span>

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  BADGES,
   CATALOGUE,
   CATEGORIES,
   TIERS,
@@ -27,7 +26,7 @@ import './rewards.css'
 // Rewards feature screen. Three sections map to the reward use cases.
 // Rewards covers Browse Rewards (UC-32), View Reward Details (UC-26) and Redeem (UC-33).
 // Wallet covers Manage Reward Wallet (UC-28).
-// Points covers View Hawker Points (UC-27) and View Badges and Streaks (UC-29).
+// Points covers View Hawker Points (UC-27).
 // All values are simulated. Redemption commits through the Cross Feature Contract.
 
 type Section = 'Vouchers' | 'Wallet' | 'Points'
@@ -118,11 +117,11 @@ function RewardsScreen({ initialSection = 'Vouchers', initialRewardId }: { initi
 
 function BrowseRewards({ initialRewardId, onEntryClosed }: { initialRewardId?: string; onEntryClosed: () => void }) {
   const model = useSyncExternalStore(subscribe, getModel)
-  const [filter, setFilter] = useState<(typeof CATEGORIES)[number]>('Supermarket')
+  const [filter, setFilter] = useState<'All' | (typeof CATEGORIES)[number]>('All')
   const [selected, setSelected] = useState<Reward | null>(() => CATALOGUE.find(reward => reward.id === initialRewardId) ?? null)
 
   const rewards = useMemo(
-    () => CATALOGUE.filter((r) => r.category === filter),
+    () => filter === 'All' ? CATALOGUE : CATALOGUE.filter((r) => r.category === filter),
     [filter],
   )
 
@@ -130,7 +129,7 @@ function BrowseRewards({ initialRewardId, onEntryClosed }: { initialRewardId?: s
     <section aria-label="Available rewards">
       {/* Category filter (UC-32 A2). */}
       <div className="rewards-filters" role="tablist" aria-label="Filter rewards by category">
-        {CATEGORIES.map((c) => (
+        {(['All', ...CATEGORIES] as const).map((c) => (
           <button
             key={c}
             type="button"
@@ -369,39 +368,14 @@ function WalletView() {
   )
 }
 
-// View Hawker Points (UC-27) and View Badges and Streaks (UC-29).
+// View Hawker Points (UC-27).
 
 function PointsView() {
   const model = useSyncExternalStore(subscribe, getModel)
 
   return (
-    <section aria-label="Hawker Points, badges and streaks">
+    <section aria-label="Hawker Points">
       {/* Tier progress (UC-27) remains in the shared points banner. */}
-
-      {/* Dining streak (UC-29). */}
-      <div className="rewards-panel streak-panel">
-        <div className="streak-figure"><span className="streak-flame" aria-hidden="true">🔥</span>
-          <span className="streak-count">{model.mode === 'live' ? model.streak.current : '—'}</span>
-          <span className="streak-unit">day streak</span>
-        </div>
-        <div className="streak-detail">
-          <p className="streak-best">Best: {model.streak.best} days</p>
-          <p className="streak-hint">A qualifying visit keeps your streak going.</p>
-        </div>
-      </div>
-
-      {/* Badges (UC-29). */}
-      <h3 className="rewards-subhead">Badges</h3>
-      <ul className="badge-grid">
-        {BADGES.map((b) => (
-          <li key={b.id} className={`badge${model.badges.includes(b.id) ? '' : ' is-locked'}`}>
-            <span className="badge-emoji" aria-hidden="true">{b.emoji}</span>
-            <span className="badge-name">{b.name}</span>
-            <span className="badge-desc">{b.description}</span>
-            <span className="badge-state">{model.badges.includes(b.id) ? 'Earned' : 'Locked'}</span>
-          </li>
-        ))}
-      </ul>
 
       {/* Recent points history. */}
       {model.mode === 'live' ? <PointsHistory history={model.history} vouchers={model.vouchers} /> : <p role="status">{model.mode === 'loading' ? 'Loading points activity…' : 'Points activity is unavailable.'}</p>}

@@ -24,6 +24,7 @@ import {
 import '../../components/simulatedValue.css'
 import './trails.css'
 import { trailArtwork } from './trailArtwork'
+import BadgeArtwork from './BadgeArtwork'
 import { trailTotalPoints } from './trailRewards'
 import { requestDeviceLocation } from '../search/locationSession'
 import { haversineMeters, type LatLng } from './withinRadius'
@@ -87,10 +88,10 @@ function LoadNotice({ load, what, onRetry }: { load: Load<unknown>, what: string
   return null
 }
 
-function TrailsScreen() {
+function TrailsScreen({ initialView = 'Explore' }: { initialView?: 'Explore' | 'Challenges' }) {
   const [progress, setProgress] = useState<Load<TrailsProgress>>({ state: 'loading' })
   const [streak, setStreak] = useState<Load<number>>({ state: 'loading' })
-  const [view, setView] = useState<(typeof VIEWS)[number]>('Explore')
+  const [view, setView] = useState<(typeof VIEWS)[number]>(initialView)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [filters, setFilters] = useState<TrailFilters>({})
   const [origin, setOrigin] = useState<LatLng | null>(null)
@@ -179,6 +180,10 @@ function TrailsScreen() {
   }
 
   const data = progress.state === 'ready' ? progress.value : null
+  const badges = [...BADGES, ...[...new Set(data?.badgeIds ?? [])]
+    .filter(id => !BADGES.some(badge => badge.id === id))
+    .map(id => ({ id, name: badgeName(id), description: 'A reward for your hawker adventures.' }))]
+  const earnedBadges = badges.filter(badge => data?.badgeIds.includes(badge.id)).length
   const userTrails = useMemo(() => new Map((data?.trails ?? []).map((t) => [t.trailId, t])), [data])
   const openTrail = data?.trails.find(t => {
     const definition = TRAILS.find(def => def.id === t.trailId)
@@ -288,11 +293,19 @@ function TrailsScreen() {
         <LoadNotice load={sectionLoad('badges')} what="badges" onRetry={() => void reloadProgress()} />
         {badgesReady && <>
           {data!.badgeIds.length === 0 && <p className="trails-section-intro">No badges earned yet. Complete a trail or challenge to earn one.</p>}
+          <div className="trails-collection-progress">
+            <div><span>Your hawker passport</span><strong>{earnedBadges} of {badges.length} collected</strong></div>
+            <progress aria-label="Badge collection progress" value={earnedBadges} max={badges.length} />
+            <p>Every badge tells a shiok story. Which one will you earn next?</p>
+          </div>
           <ul className="trails-badges" aria-label="Badge collection">
-            {[...BADGES, ...data!.badgeIds.filter(id => !BADGES.some(b => b.id === id)).map(id => ({ id, name: badgeName(id), description: 'A reward for your hawker adventures.' }))].map(badge => {
+            {badges.map((badge, index) => {
               const earned = data!.badgeIds.includes(badge.id)
               return <li key={badge.id} className={earned ? 'is-earned' : 'is-locked'}>
-                <TrailIcon kind="badge" /><strong>{badge.name}</strong><p>{badge.description}</p><span>{earned ? 'Earned' : 'Not earned yet'}</span>
+                <span className="trails-badge-number">No. {String(index + 1).padStart(2, '0')}</span>
+                <BadgeArtwork id={badge.id} />
+                <strong>{badge.name}</strong><p>{badge.description}</p>
+                <span className="trails-badge-state"><span aria-hidden="true">{earned ? '✓' : '◇'}</span> {earned ? 'Earned' : 'Locked'}</span>
               </li>
             })}
           </ul>
@@ -403,7 +416,7 @@ function ChallengeItem({ challenge, progress, now, busy, ready, feedback, onJoin
       <div className="trails-challenge-body">
         <p>
           {challenge.criteria.activity === 'centre_visit'
-            ? 'Counts each new trail stop check-in. Start a trail above, open it, and check in at its stops.'
+            ? 'Counts check-ins at different hawker centres after joining. Repeat visits and demo locations do not count.'
             : 'Counts each simulated purchase made in Scan QR.'}
         </p>
         {ready && <progress className="trails-progress" max={challenge.criteria.target} value={Math.min(count, challenge.criteria.target)} aria-label="Challenge progress" />}
