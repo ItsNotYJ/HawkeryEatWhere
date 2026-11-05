@@ -8,7 +8,7 @@ import {
   fetchClosures,
   type ClosureRecord,
   type DatasetSource,
-} from '../server/dataGovSg.ts'
+} from './dataGovSg.ts'
 
 import type { CentreRecord } from '../src/lib/centreData/models.ts'
 

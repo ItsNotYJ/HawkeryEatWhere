@@ -45,4 +45,9 @@ export const CHALLENGES: Challenge[] = [
 export const BADGES: BadgeDefinition[] = [
   { id: 'badge-heritage-walker', name: 'Heritage Walker', description: 'Completed the Heritage Walk trail' },
   { id: 'badge-five-visits', name: 'Five Centres', description: 'Visited five hawker centres' },
+  { id: 'b_first_bite', name: 'First Bite', description: 'Completed your first simulated purchase.' },
+  { id: 'b_kopi', name: 'Kopi Connoisseur', description: 'Completed 10 simulated purchases at drink stalls.' },
+  { id: 'b_explorer', name: 'Centre Explorer', description: 'Visited 5 different hawker centres.' },
+  { id: 'b_trailblazer', name: 'Trailblazer', description: 'Completed a full Hawker Trail.' },
+  { id: 'b_regular', name: 'Regular', description: 'Keep a 30-day dining streak.' },
 ]

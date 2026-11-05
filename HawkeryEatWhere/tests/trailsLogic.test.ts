@@ -112,3 +112,21 @@ test('expired trails stay last even when their first stop is nearest', () => {
   expect(ordered.slice(firstExpired).every(trail => now > trail.validityEndMs)).toBe(true)
   expect(ordered[firstExpired]).toBe(expired)
 })
+
+
+test('dining days count once per Singapore date and require activity within the continuation window', () => {
+  const morning = Date.parse('2026-11-01T10:00:00+08:00')
+  expect(streakTransition(morning, morning + 1000, 1, STREAK_WINDOW_MS)).toBe(1)
+  const beforeMidnight = Date.parse('2026-11-01T23:59:00+08:00')
+  expect(streakTransition(beforeMidnight, beforeMidnight + 120000, 1, STREAK_WINDOW_MS)).toBe(2)
+  let count = 0
+  let previous: number | null = null
+  for (let day = 0; day < 30; day++) {
+    const now = morning + day * STREAK_WINDOW_MS
+    count = streakTransition(previous, now, count, STREAK_WINDOW_MS)
+    expect(streakTransition(now, now + 1000, count, STREAK_WINDOW_MS)).toBe(count)
+    previous = now
+  }
+  expect(count).toBe(30)
+  expect(streakTransition(previous, previous! + STREAK_WINDOW_MS + 1, count, STREAK_WINDOW_MS)).toBe(1)
+})

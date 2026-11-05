@@ -275,3 +275,35 @@ test('trail actions show pending spinners, confirmed confetti and the persisted 
   await within(dialog).findByRole('button', { name: 'Start trail' })
   expect(advance.mock.calls.map(([event]) => event.kind === 'trail_transition' ? event.to : event.kind)).toEqual(['trail_start', 'paused', 'active', 'abandoned'])
 })
+
+test('the home challenge entry selects the existing Challenges view', async () => {
+  render(<TrailsScreen initialView="Challenges" />)
+  expect(screen.getByRole('button', { name: 'Challenges', exact: true }).getAttribute('aria-current')).toBe('page')
+  expect(await screen.findByText('Small quests. Big shiok.')).toBeTruthy()
+})
+
+
+test('badge collection includes former Rewards badges and counts only persisted earned badges', async () => {
+  load.mockResolvedValue({ ...empty, badgeIds: ['b_kopi', 'badge-five-visits', 'legacy-special'] })
+  render(<TrailsScreen />)
+  fireEvent.click(screen.getByRole('button', { name: 'Badges', exact: true }))
+  const collection = await screen.findByRole('list', { name: 'Badge collection' })
+  expect(within(collection).getAllByRole('listitem')).toHaveLength(8)
+  const kopi = within(collection).getByText('Kopi Connoisseur').closest('li')!
+  expect(within(kopi).getByText('Earned')).toBeTruthy()
+  expect(kopi.querySelector('svg')).toBeTruthy()
+  expect(within(collection).getByText('First Bite').closest('li')!.textContent).toContain('Locked')
+  expect(within(collection).getByText('legacy-special').closest('li')!.textContent).toContain('Earned')
+  const progress = screen.getByRole('progressbar', { name: 'Badge collection progress' })
+  expect(progress.getAttribute('value')).toBe('3')
+  expect(progress.getAttribute('max')).toBe('8')
+})
+
+test('unavailable badge data does not display a fabricated collection count', async () => {
+  load.mockResolvedValue({ ...empty, unavailable: { badges: 'Access denied.' } })
+  render(<TrailsScreen />)
+  fireEvent.click(screen.getByRole('button', { name: 'Badges', exact: true }))
+  expect(await screen.findByText(/Your badges could not be loaded/)).toBeTruthy()
+  expect(screen.queryByRole('progressbar', { name: 'Badge collection progress' })).toBeNull()
+  expect(screen.queryByRole('list', { name: 'Badge collection' })).toBeNull()
+})

@@ -1,7 +1,7 @@
 // Serverless endpoint tests. The adapter fetcher is injected, so nothing here touches
 // the network. Each adapter error kind must reach the client as one typed body and status.
 import { expect, test } from 'vitest'
-import { buildCentreDataResponse } from '../api/centreDataPayload'
+import { buildCentreDataResponse } from '../server/centreDataPayload'
 
 const CENTRES_ID = 'd_4a086da0a5553be1d89383cd90d07ecd'
 const CLOSURES_ID = 'd_bda4baa634dd1cc7a6c7cad5f19e2d68'

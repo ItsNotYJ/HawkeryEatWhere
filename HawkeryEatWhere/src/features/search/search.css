@@ -259,6 +259,13 @@
   text-align: left;
 }
 
+.favourite-row { display: flex; align-items: center; gap: var(--space-1); }
+.favourite-row .favourite-item { flex: 1; min-width: 0; }
+.favourite-remove { display: grid; place-items: center; flex: 0 0 44px; min-height: 44px; border: 0; border-radius: 10px; background: var(--color-paper); color: var(--color-chilli); cursor: pointer; }
+.favourite-remove svg { width: 22px; height: 22px; fill: currentColor; }
+.favourite-remove:disabled { opacity: 0.5; cursor: wait; }
+.favourite-remove:focus-visible { outline: 3px solid var(--color-pandan); outline-offset: 2px; }
+
 .favourite-name {
   overflow: hidden;
   text-overflow: ellipsis;

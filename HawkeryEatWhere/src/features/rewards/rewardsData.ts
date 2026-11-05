@@ -1,10 +1,10 @@
 // src/features/rewards/rewardsData.ts
 // Static, simulated reward data for the Rewards feature. All values are simulated
 // for this project (no real money, no official CDC value). The reward catalogue,
-// membership tiers, badges and dining streak are mock data. Redemptions commit
+// membership tiers are display configuration. Redemptions commit
 // through the Cross-Feature Contract (see rewardsStore.ts). Covers the display
 // data for Browse Rewards (UC-32), View Reward Details (UC-26), View Hawker Points
-// (UC-27), Manage Reward Wallet (UC-28) and View Badges and Streaks (UC-29).
+// (UC-27) and Manage Reward Wallet (UC-28).
 
 export type RewardCategory = 'Supermarket' | 'General'
 
@@ -41,13 +41,6 @@ export type PointsEntry = {
   source?: { kind: 'purchase' | 'voucher'; id: string }
   balanceAfter?: number
   at: number // epoch ms
-}
-
-export type Badge = {
-  id: string
-  name: string
-  description: string
-  emoji: string
 }
 
 // Reward catalogue (UC-32 and UC-26).
@@ -124,13 +117,3 @@ export function tierFor(points: number): TierProgress {
     fraction: band > 0 ? Math.min(1, Math.max(0, into / band)) : 1,
   }
 }
-
-// Badges and streak (UC-29).
-
-export const BADGES: readonly Badge[] = [
-  { id: 'b_first_bite', name: 'First Bite', description: 'Completed your first simulated purchase.', emoji: '🍜' },
-  { id: 'b_kopi', name: 'Kopi Connoisseur', description: 'Bought 10 drinks at hawker stalls.', emoji: '☕' },
-  { id: 'b_explorer', name: 'Centre Explorer', description: 'Visited 5 different hawker centres.', emoji: '🗺️' },
-  { id: 'b_trailblazer', name: 'Trailblazer', description: 'Completed a full Hawker Trail.', emoji: '🥾' },
-  { id: 'b_regular', name: 'Regular', description: 'Keep a 30-day dining streak.', emoji: '🔥' },
-]

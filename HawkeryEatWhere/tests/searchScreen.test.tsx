@@ -305,6 +305,9 @@ test('favourite entries show View Details while retaining operating status', () 
     availabilityOf={() => 'open'}
     status="ready"
     onOpen={onOpen}
+    onRemove={vi.fn()}
+    pendingId={null}
+    error={null}
   />)
 
   const entry = screen.getByRole('button', { name: 'View Details for Amoy Street Food Centre' })
