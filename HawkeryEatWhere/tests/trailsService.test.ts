@@ -14,9 +14,9 @@ beforeEach(() => reads.mockReset().mockResolvedValue({ docs: [] }))
 afterEach(() => vi.useRealTimers())
 
 test('reads only the signed in owner and distinguishes empty collections from failures', async () => {
-  await expect(loadTrailsProgress()).resolves.toEqual({ trails: [], challenges: [], badgeIds: [], unavailable: {} })
+  await expect(loadTrailsProgress()).resolves.toEqual({ trails: [], challenges: [], badgeIds: [], challengeDefinitions: [], unavailable: {} })
   expect(reads.mock.calls.map(([path]) => path)).toEqual([
-    'users/owner/userTrails', 'users/owner/challengeProgress', 'users/owner/badges',
+    'users/owner/userTrails', 'users/owner/challengeProgress', 'users/owner/badges', 'challenges',
   ])
 })
 
@@ -58,4 +58,34 @@ test('settled operations clear their timeout, and timed out operations reject', 
   await vi.advanceTimersByTimeAsync(100)
   await pending
   expect(vi.getTimerCount()).toBe(0)
+})
+
+test('abandoned challenge records remain readable with their saved progress', async () => {
+  reads.mockResolvedValueOnce({ docs: [] })
+    .mockResolvedValueOnce(snapshot('challenge-five-visits', { progress: 2, status: 'abandoned' }))
+    .mockResolvedValueOnce({ docs: [] })
+  const result = await loadTrailsProgress()
+  expect(result.challenges).toEqual([{ challengeId: 'challenge-five-visits', progress: 2, status: 'abandoned' }])
+  expect(result.unavailable?.challenges).toBeUndefined()
+})
+
+test('catalogue documents load from Firestore and use the document ID as their identifier', async () => {
+  const { CHALLENGES } = await import('../src/features/trails/challengeSeed')
+  reads.mockImplementation(async (path: string) => path === 'challenges'
+    ? snapshot('remote-only-quest', { ...CHALLENGES[0], id: 'ignored-field', objective: 'A Firestore demo quest' })
+    : { docs: [] })
+  const result = await loadTrailsProgress()
+  expect(result.challengeDefinitions).toMatchObject([{ id: 'remote-only-quest', objective: 'A Firestore demo quest' }])
+  expect(result.unavailable?.challenges).toBeUndefined()
+})
+
+test('invalid or unavailable catalogue data fails only the challenge section without a seed fallback', async () => {
+  for (const response of [() => Promise.resolve(snapshot('invalid', { objective: 'Incomplete' })), () => Promise.reject(new Error('offline'))]) {
+    reads.mockImplementation((path: string) => path === 'challenges' ? response() : Promise.resolve({ docs: [] }))
+    const result = await loadTrailsProgress()
+    expect(result.challengeDefinitions).toEqual([])
+    expect(result.unavailable?.challenges).toBeTruthy()
+    expect(result.unavailable?.trails).toBeUndefined()
+    expect(result.unavailable?.badges).toBeUndefined()
+  }
 })

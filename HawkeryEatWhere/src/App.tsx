@@ -4,6 +4,7 @@ import { auth } from './lib/firebase'
 import { observeAuthState } from './features/auth/authService'
 import AuthScreen from './features/auth/AuthScreen'
 import HomeScreen from './features/home/HomeScreen'
+import BadgeCelebration from './features/trails/BadgeCelebration'
 import hawkeryEatWhereLogo from './features/auth/assets/HawkeryEatWhere_Logo.png'
 import './App.css'
 
@@ -31,7 +32,10 @@ function App() {
       <p>Loading…</p>
     </div>
   ) : user ? (
-    <HomeScreen key={user.uid} />
+    <>
+      <HomeScreen key={user.uid} />
+      <BadgeCelebration key={`badges-${user.uid}`} uid={user.uid} />
+    </>
   ) : (
     <AuthScreen />
   )

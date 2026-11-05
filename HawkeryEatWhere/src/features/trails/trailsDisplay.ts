@@ -1,7 +1,7 @@
 // Pure display helpers shared by the Trails screen and trail details.
-import { BADGES } from './challengeSeed'
+import { BADGES, type Challenge } from './challengeSeed'
 import type { Trail } from './trailSeed'
-import type { TrailStatus, UserTrail } from './trailsService'
+import type { ChallengeProgress, TrailStatus, UserTrail } from './trailsService'
 
 export type Feedback = { tone: 'success' | 'error' | 'info', text: string }
 
@@ -24,4 +24,12 @@ export const STATUS_LABEL: Record<TrailStatus, string> = {
   completed: 'Completed',
   abandoned: 'Abandoned',
   expired: 'Expired',
+}
+
+/** Returns the committed challenge state for cards and history, applying expiry to unfinished active entries. */
+export function challengeStatus(progress: ChallengeProgress | undefined, challenge: Challenge, now: number) {
+  if (progress?.status === 'completed') return 'completed'
+  if (progress?.status === 'abandoned') return 'abandoned'
+  if (progress?.status === 'expired' || now > challenge.expiryMs) return 'expired'
+  return progress || !challenge.requiresJoining ? 'active' : 'available'
 }
