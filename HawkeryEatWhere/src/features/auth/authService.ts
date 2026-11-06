@@ -10,6 +10,8 @@ import {
 
 import { auth } from '../../lib/firebase'
 import { ensureUserProfile } from './profileService'
+import { resetDeviceLocationSession } from '../search/locationSession'
+import { clearDirectionsCache } from '../search/directions'
 
 const pendingProfiles = new Map<string, Promise<void>>()
 // Names chosen at registration, stashed by uid so the auth listener (which fires the moment
@@ -90,6 +92,8 @@ export function observeAuthState(onChange: (user: User | null) => void): () => v
   const unsubscribe = onAuthStateChanged(getConfiguredAuth(), (user) => {
     const current = ++generation
     if (!user) {
+      resetDeviceLocationSession()
+      clearDirectionsCache()
       onChange(null)
       return
     }

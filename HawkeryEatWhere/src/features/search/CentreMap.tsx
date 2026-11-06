@@ -10,7 +10,7 @@ import { distanceMeters, type Coordinates } from './logic/distance'
 
 import { pinIcon } from './mapPin'
 import { addDeviceLocationMarker } from './deviceLocationMarker'
-import { constrainOneMapViewport, ATTRIBUTION, MAX_MAP_ZOOM, MIN_MAP_ZOOM, ONEMAP_BOUNDS, TILE_URL } from './mapTiles'
+import { constrainOneMapViewport, ATTRIBUTION, MAX_MAP_ZOOM, MIN_MAP_ZOOM, ONEMAP_BOUNDS, TILE_URL, TILE_OPTIONS } from './mapTiles'
 
 export type CentreMapProps = {
   centres: CentreRecord[]
@@ -47,7 +47,7 @@ function CentreMap({ centres, origin, deviceLocation, selectedCentreId, onDesele
     constrainOneMapViewport(map)
     const tiles = L.tileLayer(
       TILE_URL,
-      { detectRetina: false, minZoom: MIN_MAP_ZOOM, maxZoom: MAX_MAP_ZOOM, maxNativeZoom: MAX_MAP_ZOOM, attribution: ATTRIBUTION },
+      { ...TILE_OPTIONS, detectRetina: false, minZoom: MIN_MAP_ZOOM, maxZoom: MAX_MAP_ZOOM, maxNativeZoom: MAX_MAP_ZOOM, attribution: ATTRIBUTION },
     )
 
     const failedTiles = new Set<string>()

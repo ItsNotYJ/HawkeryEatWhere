@@ -13,6 +13,9 @@ export const ATTRIBUTION =
 
 export const TILE_URL = 'https://www.onemap.gov.sg/maps/tiles/Default/{z}/{x}/{y}.png'
 
+// Keep loaded tiles during gestures and request the final zoom level after the gesture ends.
+export const TILE_OPTIONS = { updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 4 }
+
 /** Keep the viewport inside OneMap's documented map extent, including after resize.
  * The minimum zoom grows on large displays; no requests or location data are stored.
  */

@@ -6,7 +6,7 @@ import RouteMap from '../src/features/search/RouteMap'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
-test('map enlarge and back controls call their owners and resize refits the route', () => {
+test('map controls work and resize preserves manual zoom after the initial visible fit', () => {
   let resize!: ResizeObserverCallback
   vi.stubGlobal('ResizeObserver', class {
     constructor(callback: ResizeObserverCallback) { resize = callback }
@@ -30,10 +30,17 @@ test('map enlarge and back controls call their owners and resize refits the rout
     view.rerender(<RouteMap {...props} expanded />)
     fireEvent.click(screen.getByRole('button', { name: 'Back to directions' }))
     expect(onCollapse).toHaveBeenCalledOnce()
+    const element = view.container.querySelector('.route-map')!
+    Object.defineProperties(element, { clientWidth: { configurable: true, value: 360 }, clientHeight: { configurable: true, value: 400 } })
     fit.mockClear()
     act(() => { resize([], {} as ResizeObserver) })
     expect(fit).toHaveBeenCalledOnce()
     expect(fit.mock.calls[0][1]).toMatchObject({ maxZoom: 17, animate: false })
+    fit.mockClear()
+    act(() => { resize([], {} as ResizeObserver) })
+    view.rerender(<RouteMap {...props} start={{ ...props.start }} end={{ ...props.end }} />)
+    expect(fit).not.toHaveBeenCalled()
+    expect(view.container.querySelectorAll('.route-direction-arrow').length).toBeGreaterThan(1)
     expect(view.container.querySelectorAll('.route-endpoint')).toHaveLength(2)
     view.unmount()
   } finally { L.Browser.svg = originalSvg }

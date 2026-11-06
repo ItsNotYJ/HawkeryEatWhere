@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import HomeScreen from '../src/features/home/HomeScreen'
 
+vi.mock('../src/features/auth/SettingsScreen', () => ({ default: () => <h1>Settings account</h1> }))
 vi.mock('../src/features/trails/TrailsScreen', () => ({ default: ({ initialView }: { initialView: string }) => <h1>Trails {initialView}</h1> }))
 vi.mock('../src/features/qrpayment/cdcQrService', () => ({ hasMerchantAccess: async () => false }))
 const mocks = vi.hoisted(() => ({
@@ -94,4 +95,14 @@ test('home shortcuts open Challenges and Explore, while main navigation resets t
   fireEvent.click(screen.getByRole('button', { name: /MyChallenges/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Trails', exact: true }))
   expect(screen.getByRole('heading', { name: 'Trails Explore' })).toBeTruthy()
+})
+
+
+test('six tab navigation opens Settings and marks it as current', () => {
+  render(<HomeScreen />)
+  const nav = screen.getByRole('navigation', { name: 'Main navigation' })
+  expect(nav.querySelectorAll('button')).toHaveLength(6)
+  fireEvent.click(screen.getByRole('button', { name: 'Settings', exact: true }))
+  expect(screen.getByRole('heading', { name: 'Settings account' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Settings', exact: true }).getAttribute('aria-current')).toBe('page')
 })

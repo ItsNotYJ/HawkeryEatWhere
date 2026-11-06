@@ -3,5 +3,7 @@
 
 .search-device-marker::before { content: ''; position: absolute; inset: -26px; border: 2px solid #D5A21C; border-radius: 50%; background: rgb(213 162 28 / 12%); pointer-events: none; animation: device-location-pulse 2s ease-out infinite; }
 .search-device-marker span { position: relative; z-index: 1; }
+.search-device-marker.has-heading::after { content: ''; position: absolute; top: -13px; left: 2px; width: 12px; height: 12px; background: var(--color-ink); clip-path: polygon(50% 0, 100% 100%, 50% 75%, 0 100%); transform: rotate(var(--device-heading)); transform-origin: 6px 21px; }
+.map-compass-button { min-width: 44px; min-height: 44px; padding: 8px; border: 1px solid var(--color-clay); border-radius: 8px; background: var(--color-paper); color: var(--color-ink); font: inherit; font-size: 12px; cursor: pointer; }
 @keyframes device-location-pulse { from { transform: scale(0.55); opacity: 0.7; } to { transform: scale(1.2); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .search-device-marker::before { animation: none; opacity: 0.35; } }

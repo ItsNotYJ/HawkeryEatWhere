@@ -102,3 +102,12 @@ test('10-second fallback: shows the Auth Entry Screen when user stays undefined'
   expect(has('auth-screen')).toBe(true)
   expect(loading()).toBe(false)
 })
+
+test('signing out removes protected screens and returns to authentication', () => {
+  render()
+  act(() => authCallback!({ uid: 'u1' } as User))
+  expect(has('home-screen')).toBe(true)
+  act(() => authCallback!(null))
+  expect(has('home-screen')).toBe(false)
+  expect(has('auth-screen')).toBe(true)
+})

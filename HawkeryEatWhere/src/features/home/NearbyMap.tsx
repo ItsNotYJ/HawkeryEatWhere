@@ -7,7 +7,7 @@ import { cachedDeviceLocation, requestDeviceLocation } from '../search/locationS
 import { distanceMeters, type Coordinates } from '../search/logic/distance'
 import { addDeviceLocationMarker } from '../search/deviceLocationMarker'
 import { pinIcon } from '../search/mapPin'
-import { constrainOneMapViewport, ATTRIBUTION, MAX_MAP_ZOOM, MIN_MAP_ZOOM, ONEMAP_BOUNDS, TILE_URL } from '../search/mapTiles'
+import { constrainOneMapViewport, ATTRIBUTION, MAX_MAP_ZOOM, MIN_MAP_ZOOM, ONEMAP_BOUNDS, TILE_URL, TILE_OPTIONS } from '../search/mapTiles'
 import '../search/search.css'
 
 export default function NearbyMap({ onOpen }: { onOpen: (centreId?: string) => void }) {
@@ -68,7 +68,7 @@ export default function NearbyMap({ onOpen }: { onOpen: (centreId?: string) => v
       maxBounds: ONEMAP_BOUNDS, maxBoundsViscosity: 1, minZoom: MIN_MAP_ZOOM, maxZoom: MAX_MAP_ZOOM,
     }).setView([origin.latitude, origin.longitude], 15)
     constrainOneMapViewport(instance)
-    const tiles = L.tileLayer(TILE_URL, { attribution: ATTRIBUTION, minZoom: MIN_MAP_ZOOM, maxZoom: MAX_MAP_ZOOM }).addTo(instance)
+    const tiles = L.tileLayer(TILE_URL, { ...TILE_OPTIONS, attribution: ATTRIBUTION, minZoom: MIN_MAP_ZOOM, maxZoom: MAX_MAP_ZOOM }).addTo(instance)
     const failedTiles = new Set<string>()
     const tileKey = (event: L.LeafletEvent) => {
       const coords = (event as L.TileEvent).coords

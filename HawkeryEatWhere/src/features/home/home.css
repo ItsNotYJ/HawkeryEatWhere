@@ -51,7 +51,7 @@
   bottom: calc(16px + env(safe-area-inset-bottom));
   left: 16px;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   width: min(100% - 32px, 760px);
   min-height: 64px;
   padding: 6px;
