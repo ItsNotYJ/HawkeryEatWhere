@@ -1,15 +1,16 @@
 // Leaflet map of resolved trail stop centres. It only draws the points it is given,
 // so centre lookup and completion rules stay in TrailDetails and the pure helpers.
 // Leaflet sizing, route changes and geometry are covered by focused map tests.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import * as L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { DirectionsRoute, RouteMode } from '../../lib/routing'
 import { getDirections } from '../search/directions'
 import { addDeviceLocationMarker } from '../search/deviceLocationMarker'
 import { cachedDeviceLocation, requestDeviceLocation } from '../search/locationSession'
+import { addRouteArrows } from '../search/routeArrows'
 import type { Coordinates } from '../search/logic/distance'
-import { ATTRIBUTION, MAX_MAP_ZOOM, MIN_MAP_ZOOM, ONEMAP_BOUNDS, TILE_URL } from '../search/mapTiles'
+import { ATTRIBUTION, MAX_MAP_ZOOM, MIN_MAP_ZOOM, ONEMAP_BOUNDS, TILE_URL, TILE_OPTIONS } from '../search/mapTiles'
 
 export type StopPoint = { stopId: string, order: number, name: string, latitude: number, longitude: number }
 const MODES: { value: RouteMode; label: string }[] = [
@@ -27,6 +28,10 @@ function TrailStopsMap({ points, completedStopIds }: { points: StopPoint[]; comp
   const [locationError, setLocationError] = useState('')
   const mapRef = useRef<L.Map | null>(null)
   const fitRef = useRef<(() => void) | null>(null)
+  const fittedGeometry = useRef('')
+  const needsFit = useRef(true)
+  const hasPoints = points.length > 0
+  const routeKey = points.map(point => `${point.latitude},${point.longitude}`).join('/')
   const [tilesFailed, setTilesFailed] = useState(false)
   const [mode, setMode] = useState<RouteMode>('walk')
   const [attempt, setAttempt] = useState(0)
@@ -35,32 +40,42 @@ function TrailStopsMap({ points, completedStopIds }: { points: StopPoint[]; comp
   const loading = points.length > 1 && (routes.mode !== mode || routes.state === 'loading')
   const failedLegs = visibleRoutes.filter(leg => leg === null).length
 
+  const requestRoutes = useEffectEvent((travelMode: RouteMode) => Promise.allSettled(points.slice(1).map((point, index) => getDirections({
+    start: { latitude: points[index].latitude, longitude: points[index].longitude },
+    end: { latitude: point.latitude, longitude: point.longitude }, mode: travelMode,
+  }))))
+
   useEffect(() => {
     let active = true
-    if (points.length < 2) return
-    void Promise.allSettled(points.slice(1).map((point, index) => getDirections({ start: { latitude: points[index].latitude, longitude: points[index].longitude }, end: { latitude: point.latitude, longitude: point.longitude }, mode }))).then(results => {
+    if (!routeKey.includes('/')) return
+    void requestRoutes(mode).then(results => {
       if (active) setRoutes({ mode, state: 'ready', legs: results.map(result => result.status === 'fulfilled' ? result.value : null) })
     })
     return () => { active = false }
-  }, [points, mode, attempt])
+  }, [routeKey, mode, attempt])
 
   useEffect(() => {
     const container = containerRef.current
-    if (!container || points.length === 0) return
+    if (!container || !hasPoints) return
     const map = L.map(container, { minZoom: MIN_MAP_ZOOM, maxZoom: MAX_MAP_ZOOM, maxBounds: ONEMAP_BOUNDS, maxBoundsViscosity: 1, scrollWheelZoom: false, attributionControl: false, zoomSnap: 0.1, zoomDelta: 0.5 })
     mapRef.current = map
-    const tiles = L.tileLayer(TILE_URL, { minZoom: MIN_MAP_ZOOM, maxZoom: MAX_MAP_ZOOM, maxNativeZoom: MAX_MAP_ZOOM }).addTo(map)
+    fittedGeometry.current = ''
+    needsFit.current = true
+    const tiles = L.tileLayer(TILE_URL, { ...TILE_OPTIONS, minZoom: MIN_MAP_ZOOM, maxZoom: MAX_MAP_ZOOM, maxNativeZoom: MAX_MAP_ZOOM }).addTo(map)
     const failed = new Set<string>()
     const key = (event: L.TileEvent) => `${event.coords.z}/${event.coords.x}/${event.coords.y}`
     tiles.on('tileerror', (event: L.TileErrorEvent) => { failed.add(key(event)); setTilesFailed(true) })
     tiles.on('tileload tileunload', (event: L.LeafletEvent) => { failed.delete(key(event as L.TileEvent)); setTilesFailed(failed.size > 0) })
-    // The map mounts before its modal opens. Refit only after it has a real size, and on later resizes.
-    const resize = () => { map.invalidateSize({ pan: false }); if (container.clientWidth && container.clientHeight) fitRef.current?.() }
+    // The map mounts before its modal opens. Fit once it has a real size and preserve later manual zoom.
+    const resize = () => {
+      map.invalidateSize({ pan: false })
+      if (needsFit.current && container.clientWidth && container.clientHeight) { fitRef.current?.(); needsFit.current = false }
+    }
     const observer = new ResizeObserver(resize)
     observer.observe(container)
     const frame = requestAnimationFrame(resize)
     return () => { cancelAnimationFrame(frame); observer.disconnect(); map.remove(); mapRef.current = null }
-  }, [points])
+  }, [hasPoints])
 
   useEffect(() => {
     const map = mapRef.current
@@ -72,6 +87,7 @@ function TrailStopsMap({ points, completedStopIds }: { points: StopPoint[]; comp
       if (!leg) continue
       L.polyline(leg.points, { color: paper, weight: 7 }).addTo(layers)
       L.polyline(leg.points, { color, weight: 4 }).addTo(layers)
+      addRouteArrows(leg.points, layers)
     }
     // Numbered pins follow stop order. Completed stops add a tick so state is not colour alone.
     for (const point of points) {
@@ -88,16 +104,20 @@ function TrailStopsMap({ points, completedStopIds }: { points: StopPoint[]; comp
     const bounds = L.latLngBounds(points.map(point => [point.latitude, point.longitude]))
     for (const leg of visibleRoutes) if (leg) bounds.extend(L.latLngBounds(leg.points))
     fitRef.current = () => map.fitBounds(bounds.pad(0.1), { padding: [28, 28], maxZoom: 16, animate: false })
-    if (containerRef.current?.clientWidth && containerRef.current.clientHeight) { map.invalidateSize({ pan: false }); fitRef.current() }
+    const geometry = JSON.stringify([routeKey, visibleRoutes.map(leg => leg?.points)])
+    if (fittedGeometry.current !== geometry) { needsFit.current = true; fittedGeometry.current = geometry }
+    if (needsFit.current && containerRef.current?.clientWidth && containerRef.current.clientHeight) {
+      map.invalidateSize({ pan: false }); fitRef.current(); needsFit.current = false
+    }
     return () => { layers.remove(); fitRef.current = null }
-  }, [points, completedStopIds, visibleRoutes])
+  }, [points, completedStopIds, visibleRoutes, routeKey])
 
   useEffect(() => {
     const map = mapRef.current
     if (!map || !deviceLocation) return
     const marker = addDeviceLocationMarker(map, deviceLocation)
     return () => { marker.remove() }
-  }, [deviceLocation, points])
+  }, [deviceLocation, hasPoints])
 
   // Reuse known device coordinates without prompting. Ask automatically only when permission is already granted.
   useEffect(() => {

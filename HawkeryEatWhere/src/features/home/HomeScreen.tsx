@@ -7,6 +7,7 @@ import TrailsScreen from '../trails/TrailsScreen'
 import MerchantCdcScreen from '../qrpayment/MerchantCdcScreen'
 import { hasMerchantAccess } from '../qrpayment/cdcQrService'
 import HomeDashboard from './HomeDashboard'
+import SettingsScreen from '../auth/SettingsScreen'
 import './home.css'
 
 // Navbar labels and icons, order here sets their display order.
@@ -30,6 +31,10 @@ const pages = [
   {
     label: 'Trails',
     icon: <svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="6" r="2.5" /><path d="M8.5 18h3a3 3 0 0 0 3-3v-3a3 3 0 0 1 3-3" /></svg>,
+  },
+  {
+    label: 'Settings',
+    icon: <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4 21v-3a8 8 0 0 1 16 0v3" /></svg>,
   },
 ] as const
 type Page = (typeof pages)[number]['label']
@@ -60,6 +65,7 @@ function HomeScreen() {
     'Scan QR': <QRPaymentScreen initialMode={paymentEntry} onBack={warning => { setCameraWarning(warning ?? ''); setActivePage('Home') }} />,
     Rewards: <RewardsScreen initialSection={rewardsEntry.section} initialRewardId={rewardsEntry.rewardId} />,
     Trails: <TrailsScreen key={trailsEntry} initialView={trailsEntry} />,
+    Settings: <SettingsScreen />,
   }[activePage]
 
   return (

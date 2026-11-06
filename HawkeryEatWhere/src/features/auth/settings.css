@@ -1,0 +1,9 @@
+.settings-screen { padding: var(--space-6) var(--space-4); }
+.settings-screen h1 { margin: 0 0 24px; font-family: var(--font-display); font-size: 30px; font-weight: 500; }
+.settings-screen h2 { font-size: 20px; }
+.settings-screen dl { margin-block: 24px; }
+.settings-screen dt { margin-top: 16px; font-weight: 700; }
+.settings-screen dd { margin: 8px 0 0; overflow-wrap: anywhere; }
+.settings-screen button { min-height: 44px; padding: 12px 16px; border: 1px solid var(--color-pandan); border-radius: 8px; background: var(--color-paper); color: var(--color-pandan); font: inherit; cursor: pointer; }
+.settings-screen .settings-logout { width: 100%; margin-top: 16px; border-color: var(--color-chilli); background: var(--color-chilli); color: var(--color-paper); font-weight: 700; }
+.settings-screen button:disabled { opacity: .65; cursor: wait; }

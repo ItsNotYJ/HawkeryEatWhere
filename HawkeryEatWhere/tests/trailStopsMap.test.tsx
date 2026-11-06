@@ -170,3 +170,26 @@ test('previously granted location is loaded without prompting and markers disapp
   view.unmount()
   expect(remove).toHaveBeenCalled()
 })
+
+
+test('manual zoom survives resize and completion updates without recreating tiles or fetching routes', async () => {
+  const remove = vi.spyOn(L.Map.prototype, 'remove')
+  const tiles = vi.spyOn(L.TileLayer.prototype, 'addTo')
+  const fit = vi.spyOn(L.Map.prototype, 'fitBounds')
+  const view = render(<TrailStopsMap points={points} />)
+  await screen.findByText('1.0 km between checkpoints.')
+  showMap()
+  const layer = tiles.mock.contexts[0]
+  const map = (layer as L.TileLayer & { _map: L.Map })._map
+  expect(layer.options).toMatchObject({ updateWhenZooming: false, updateWhenIdle: true, keepBuffer: 4 })
+  act(() => { map.setZoom(17) })
+  fit.mockClear()
+  act(() => { resize([], {} as ResizeObserver) })
+  view.rerender(<TrailStopsMap points={points.map(point => ({ ...point }))} completedStopIds={['a']} />)
+  expect(map.getZoom()).toBe(17)
+  expect(fit).not.toHaveBeenCalled()
+  expect(remove).not.toHaveBeenCalled()
+  expect(tiles).toHaveBeenCalledOnce()
+  expect(getDirections).toHaveBeenCalledTimes(2)
+  expect(view.container.querySelector('.route-direction-arrow')).toBeTruthy()
+})
