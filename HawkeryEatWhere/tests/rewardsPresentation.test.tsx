@@ -123,7 +123,11 @@ test('membership banner lists yearly thresholds and closes with button, swipe or
   open.focus()
   fireEvent.click(open)
   let banner = screen.getByRole('dialog', { name: 'Your membership tiers' })
-  for (const text of ['0 points', '500 points', '1,500 points', '3,500 points']) expect(banner.textContent).toContain(text)
+  for (const text of ['0 points', '500 points', '1,500 points', '3,500 points', 'No perks', 'Free $2 General Voucher', '1% cashback', 'Free $5 General Voucher', '5% cashback', 'Free $10 General Voucher', '10% cashback']) expect(banner.textContent).toContain(text)
+  expect(banner.textContent).not.toContain('Based on Hawker Points')
+  expect(banner.textContent).not.toContain('Cashback immediately reduces')
+  const gold = [...banner.querySelectorAll('li')].find(row => row.querySelector('strong')?.textContent === 'Gold')!
+  expect([...gold.querySelectorAll('p')].map(row => row.textContent)).toEqual(['Free $5 General Voucher', '5% cashback'])
   fireEvent.click(screen.getByRole('button', { name: 'Close membership tiers' }))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(document.activeElement).toBe(open)

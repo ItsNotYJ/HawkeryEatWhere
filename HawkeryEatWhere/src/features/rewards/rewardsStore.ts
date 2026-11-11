@@ -4,7 +4,8 @@ import { onAuthStateChanged } from 'firebase/auth'
 import { getOperations } from '../../contract/provider'
 import { auth } from '../../lib/firebase'
 import { loadRewardsSnapshot } from './rewardsService'
-import type { PointsEntry, Reward, WalletVoucher } from './rewardsData'
+import { TIERS, type PointsEntry, type Reward, type WalletVoucher } from './rewardsData'
+import { loadMembershipTier } from './membershipService'
 
 export type RewardsMode = 'loading' | 'live' | 'guest'
 
@@ -65,6 +66,7 @@ function set(next: Partial<RewardsModel>): void {
  * Reads the current account from Firestore without awarding welcome points.
  * No inputs or returned data. Missing points records mean zero. Read failures
  * clear account values and expose a retry notice. Older requests are ignored.
+ * Missing annual tier vouchers reconcile after points are visible. Perk failures preserve loaded rewards.
  */
 export async function initRewards(): Promise<void> {
   const requestGeneration = ++generation
@@ -80,6 +82,21 @@ export async function initRewards(): Promise<void> {
     const snapshot = await Promise.race([loadRewardsSnapshot(user), new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Rewards timed out.')), 10000))])
     if (requestGeneration !== generation || auth?.currentUser?.uid !== user.uid) return
     set({ mode: 'live', ...snapshot })
+    const year = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCFullYear()
+    const missingPerks = TIERS.some(tier => tier.voucherCents > 0 && snapshot.pointsEarnedYear >= tier.min
+      && !snapshot.vouchers.some(voucher => voucher.voucherId === `tier_${year}_${tier.name}`))
+    if (['true', '1'].includes(import.meta.env.VITE_USE_REAL_FUNCTIONS) && missingPerks) {
+      try {
+        await loadMembershipTier(user.uid)
+        if (requestGeneration !== generation || auth?.currentUser?.uid !== user.uid) return
+        const updated = await loadRewardsSnapshot(user)
+        if (requestGeneration !== generation || auth?.currentUser?.uid !== user.uid) return
+        set({ vouchers: updated.vouchers })
+      } catch {
+        if (requestGeneration !== generation || auth?.currentUser?.uid !== user.uid) return
+        set({ notice: 'Your points are ready, but membership vouchers could not be updated. Please retry.', canRetry: true })
+      }
+    }
   } catch (error) {
     if (requestGeneration !== generation || auth?.currentUser?.uid !== user.uid) return
     set({ mode: 'guest', notice: String(error).includes('auth/') || String(error).includes('Authentication') ? 'Your sign-in session could not be refreshed. Check your connection or browser blocking settings, then sign in again.' : 'Your rewards could not be loaded. Please try again.', canRetry: true })

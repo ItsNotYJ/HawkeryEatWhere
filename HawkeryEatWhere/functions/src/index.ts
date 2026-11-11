@@ -12,5 +12,5 @@ export { createCdcQr, cancelCdcQr, inspectCdcQr, redeemCdcQr } from './cdcQr'
 export { createVoucherQr, cancelVoucherQr, inspectVoucherQr, redeemVoucherQr } from './voucherQr'
 export { getOneMapRoute } from './routing'
 
-export { awardPoints, deductPoints, redeemReward, initializePoints, recordDiningActivity } from './rewards'
+export { syncMembershipPerks, awardPoints, deductPoints, redeemReward, initializePoints, recordDiningActivity } from './rewards'
 export { advanceChallengeTrailProgress } from './advanceChallengeTrailProgress'

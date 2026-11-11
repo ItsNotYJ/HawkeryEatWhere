@@ -410,8 +410,7 @@ function MembershipTiers({ onClose }: { onClose: () => void }) {
     }}
     onPointerCancel={() => { gesture.current = null }} onLostPointerCapture={() => { gesture.current = null }}>
     <header><h2 id="membership-tiers-title">Your membership tiers</h2><button type="button" aria-label="Close membership tiers" onClick={onClose}>×</button></header>
-    <p>Based on Hawker Points earned this year.</p>
-    <ul>{TIERS.map(tier => <li key={tier.name}><TierIcon tier={tier.name} /><strong>{tier.name}</strong><span>{formatPoints(tier.min)} points</span></li>)}</ul>
+    <ul>{TIERS.map(tier => <li key={tier.name}><TierIcon tier={tier.name} /><div><strong>{tier.name}</strong>{tier.voucherCents ? <><p>Free ${tier.voucherCents / 100} General Voucher</p><p>{tier.cashbackPercent}% cashback</p></> : <p>No perks</p>}</div><span>{formatPoints(tier.min)} points</span></li>)}</ul>
     <p className="membership-tiers-hint">Swipe up to close</p>
   </dialog>, document.body)
 }

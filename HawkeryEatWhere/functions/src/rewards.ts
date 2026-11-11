@@ -25,6 +25,7 @@ import type {
   RedeemRewardPayload,
   RedeemRewardResult,
 } from '../../src/contract/featureInterfaces'
+import { prepareMembershipPerks } from './membership'
 import { CATALOGUE } from '../../src/features/rewards/rewardsData'
 
 if (!getApps().length) initializeApp()
@@ -39,7 +40,7 @@ const fail = <T>(kind: OperationError['kind']): OperationResult<T> => ({ ok: fal
 
 /**
  * Credits one or more trusted bonus awards inside the caller's transaction.
- * It reads the points record once, so call it after every other read and only once per commit.
+ * It reads points and membership eligibility, so call it after every other read and only once per commit.
  * Each award gets its own pointEvents entry keyed by the request ID and its position.
  * Invalid amounts or reasons throw, which aborts the whole transaction.
  */
@@ -67,6 +68,8 @@ export async function awardPointsInTransaction(
     : pointsData?.year
       ? 0
       : balance
+  const membership = await prepareMembershipPerks(tx, firestore, uid, total)
+  membership.apply()
   tx.set(pointsRef, {
     pointsBalance: balance + total,
     pointsEarnedYear: pointsEarnedYear + total,
@@ -295,3 +298,18 @@ export async function recordDiningActivityForUser(uid: string | undefined, trans
 
 export const recordDiningActivity = onCall<{ transactionId: string }>((req) =>
   recordDiningActivityForUser(req.auth?.uid, req.data?.transactionId))
+
+/** Reconciles free annual tier vouchers for the authenticated owner and returns annual earned points. Repeated calls preserve all existing vouchers. Errors return unauthenticated or internal. */
+export async function syncMembershipPerksForUser(uid: string | undefined): Promise<OperationResult<{ pointsEarnedYear: number }>> {
+  if (!uid) return fail('unauthenticated')
+  try {
+    const pointsEarnedYear = await db.runTransaction(async tx => {
+      const membership = await prepareMembershipPerks(tx, db, uid)
+      membership.apply()
+      return membership.earned
+    })
+    return { ok: true, result: { pointsEarnedYear } }
+  } catch { return fail('internal') }
+}
+
+export const syncMembershipPerks = onCall(req => syncMembershipPerksForUser(req.auth?.uid))

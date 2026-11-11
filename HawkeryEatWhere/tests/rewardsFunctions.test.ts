@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+const adminFirestore = createRequire(new URL('../functions/package.json', import.meta.url))('firebase-admin/firestore')
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
 import { doc, getDoc, getDocs, collection, setDoc } from 'firebase/firestore'
 
@@ -165,4 +167,105 @@ test('every advertised reward ID redeems at its shown cost with 31 day validity'
     })
   }
   expect(await readAsServer('catalogue-owner')).toEqual({ balance, vouchers: CATALOGUE.length, events: CATALOGUE.length })
+})
+
+async function seedMembership(uid: string, earned: number, at = Date.now(), balance = earned) {
+  const { getFirestore, Timestamp } = adminFirestore
+  const db = getFirestore()
+  await db.doc(`users/${uid}/loyalty/points`).set({ pointsBalance: balance })
+  await db.doc(`users/${uid}/pointEvents/seed`).set({ points: earned, at: Timestamp.fromMillis(at) })
+}
+
+test('tier vouchers reconcile concurrently once per year, preserve used vouchers and include skipped tiers', async () => {
+  const { getFirestore } = adminFirestore
+  const db = getFirestore()
+  await seedMembership('tiers', 3500, Date.now(), 0)
+  expect(await fns.syncMembershipPerksForUser(undefined)).toMatchObject({ ok: false, error: { kind: 'unauthenticated' } })
+  expect((await Promise.all([fns.syncMembershipPerksForUser('tiers'), fns.syncMembershipPerksForUser('tiers')])).every(value => value.ok)).toBe(true)
+  const vouchers = await db.collection('users/tiers/vouchers').get()
+  expect(vouchers.docs.map(doc => doc.data().valueCents).sort((a, b) => a - b)).toEqual([200, 500, 1000])
+  expect(vouchers.docs.every(doc => doc.data().costPoints === 0 && doc.data().simulated)).toBe(true)
+  expect(vouchers.docs.every(doc => doc.data().expiry.toMillis() - doc.data().issuedAt.toMillis() === 31 * 86400000)).toBe(true)
+  await vouchers.docs[0].ref.update({ used: true })
+  await fns.syncMembershipPerksForUser('tiers')
+  expect((await db.collection('users/tiers/vouchers').get()).size).toBe(3)
+  expect((await vouchers.docs[0].ref.get()).data()?.used).toBe(true)
+  expect((await db.doc('users/tiers/loyalty/points').get()).data()?.pointsBalance).toBe(0)
+})
+
+test.each([[0, 0, 'Member'], [500, 1, 'Silver'], [1500, 5, 'Gold'], [3500, 10, 'Platinum']])('purchase uses annual tier %s and immediately deducts cashback exactly once', async (earned, rate, tier) => {
+  const { getFirestore } = adminFirestore
+  const db = getFirestore()
+  const { commitPurchase } = await import('../functions/src/qrpayment')
+  await seedMembership('cashback', earned as number, Date.now(), 0)
+  const cashback = Math.floor(1099 * (rate as number) / 100)
+  const input = { requestId: 'cashback-purchase', payload: { merchantId: 'm2', amountCents: 1099, cashbackCents: cashback, allocation: { generalCents: 0, supermarketCents: 0, voucherCents: 0, otherCents: 1099 - cashback, cashCents: 0 } } }
+  const first = await commitPurchase('cashback', input)
+  expect(first.ok).toBe(true)
+  if (!first.ok) return
+  const receipt = (await db.doc(`users/cashback/receipts/${first.result.transactionId}`).get()).data()!
+  expect(receipt).toMatchObject({ membershipTier: tier, cashbackPercent: rate, cashbackCents: cashback, originalAmountCents: 1099, amountCents: 1099 - cashback, allocation: { otherCents: 1099 - cashback } })
+  expect(await commitPurchase('cashback', input)).toEqual(first)
+  expect((await db.collection('users/cashback/transactions').get()).size).toBe(1)
+  expect((await db.collection('users/cashback/vouchers').get()).docs.every(doc => !doc.id.startsWith('cashback_'))).toBe(true)
+  expect(await commitPurchase('cashback', { ...input, requestId: 'forged', payload: { ...input.payload, cashbackCents: 500, allocation: { ...input.payload.allocation, otherCents: 599 } } })).toMatchObject({ ok: false, error: { kind: 'conflict' } })
+})
+
+test('crossing a tier issues its voucher immediately and cashback starts on the following purchase', async () => {
+  const { getFirestore } = adminFirestore
+  const db = getFirestore()
+  const { commitPurchase } = await import('../functions/src/qrpayment')
+  await seedMembership('crossing', 499)
+  const payload = { merchantId: 'm2', amountCents: 100, allocation: { generalCents: 0, supermarketCents: 0, voucherCents: 0, otherCents: 100, cashCents: 0 } }
+  const first = await commitPurchase('crossing', { requestId: 'first', payload })
+  expect(first.ok).toBe(true)
+  if (!first.ok) return
+  expect((await db.doc(`users/crossing/receipts/${first.result.transactionId}`).get()).data()?.cashbackCents).toBe(0)
+  expect((await db.collection('users/crossing/vouchers').get()).docs.map(value => value.data().valueCents)).toEqual([200])
+  const second = await commitPurchase('crossing', { requestId: 'second', payload })
+  expect(second.ok).toBe(true)
+  if (second.ok) expect((await db.doc(`users/crossing/receipts/${second.result.transactionId}`).get()).data()).toMatchObject({ cashbackCents: 1, amountCents: 99 })
+})
+
+test('prior year points grant neither current perks nor cashback, next year vouchers have distinct identifiers', async () => {
+  const { getFirestore, Timestamp } = adminFirestore
+  const db = getFirestore()
+  const year = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCFullYear()
+  await seedMembership('old-tier', 3500, Date.UTC(year - 1, 5, 1))
+  expect(await fns.syncMembershipPerksForUser('old-tier')).toMatchObject({ ok: true, result: { pointsEarnedYear: 0 } })
+  expect((await readAsServer('old-tier')).vouchers).toBe(0)
+  await seedMembership('next-year', 3500)
+  await fns.syncMembershipPerksForUser('next-year')
+  const { prepareMembershipPerks } = await import('../functions/src/membership')
+  const nextYear = Timestamp.fromMillis(Date.UTC(year + 1, 0, 1) - 8 * 60 * 60 * 1000)
+  await db.doc('users/next-year/pointEvents/next').set({ points: 3500, at: nextYear })
+  await db.runTransaction(async tx => (await prepareMembershipPerks(tx, db, 'next-year', 0, nextYear)).apply())
+  expect((await db.collection('users/next-year/vouchers').get()).size).toBe(6)
+})
+
+test('trusted trail points grant tier vouchers and failed purchase writes roll back perks', async () => {
+  const { getFirestore } = adminFirestore
+  const db = getFirestore()
+  await seedMembership('bonus-tier', 499)
+  await db.runTransaction(tx => fns.awardPointsInTransaction(tx, db, 'bonus-tier', { requestId: 'bonus', awards: [{ points: 1, reason: 'Trail stop' }] }))
+  expect((await readAsServer('bonus-tier')).vouchers).toBe(1)
+  await seedMembership('rollback-tier', 499)
+  const { commitPurchase } = await import('../functions/src/qrpayment')
+  expect(await commitPurchase('rollback-tier', { requestId: 'fail', payload: { merchantId: 'm2', amountCents: 100, allocation: { generalCents: 0, supermarketCents: 0, voucherCents: 0, otherCents: 100, cashCents: 0 } } }, async () => ({ apply: () => { throw new Error('Write failure') } }))).toMatchObject({ ok: false })
+  expect(await readAsServer('rollback-tier')).toEqual({ balance: 499, events: 1, vouchers: 0 })
+})
+
+test('legacy and CDC QR allocations receive net wallet deductions while General vouchers never earn cashback', async () => {
+  const { getFirestore, Timestamp } = adminFirestore
+  const db = getFirestore()
+  const { commitPurchase } = await import('../functions/src/qrpayment')
+  await seedMembership('cdc-cashback', 3500)
+  await db.doc('users/cdc-cashback/wallet/cdc').set({ generalCents: 900, supermarketCents: 0, generalExpiry: Timestamp.fromMillis(Date.now() + 86400000) })
+  const paid = await commitPurchase('cdc-cashback', { requestId: 'cdc', payload: { merchantId: 'm2', amountCents: 1000, allocation: { generalCents: 1000, supermarketCents: 0, otherCents: 0, cashCents: 0, voucherCents: 0 } } })
+  expect(paid.ok).toBe(true)
+  expect((await db.doc('users/cdc-cashback/wallet/cdc').get()).data()?.generalCents).toBe(0)
+  const voucher = (await db.collection('users/cdc-cashback/vouchers').get()).docs.find(doc => doc.data().valueCents === 200)!
+  const spent = await commitPurchase('cdc-cashback', { requestId: 'voucher', payload: { merchantId: 'm2', amountCents: 200, voucherId: voucher.id, allocation: { generalCents: 0, supermarketCents: 0, otherCents: 0, cashCents: 0, voucherCents: 200 } } })
+  expect(spent.ok).toBe(true)
+  if (spent.ok) expect((await db.doc(`users/cdc-cashback/receipts/${spent.result.transactionId}`).get()).data()?.cashbackCents).toBe(0)
 })

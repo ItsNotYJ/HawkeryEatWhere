@@ -11,6 +11,8 @@ import { linkHouseholdWallet, unlinkHouseholdWallet, listWalletEvents, readWalle
 import { readPendingPurchase } from '../src/features/qrpayment/pendingPurchase'
 
 const { commit, generate, refreshWallet, createQr, cancelQr, watchQr, inspectQr, redeemQr, merchantAccess } = vi.hoisted(() => ({ commit: vi.fn(), generate: vi.fn(), refreshWallet: vi.fn(), createQr: vi.fn(), cancelQr: vi.fn(), watchQr: vi.fn(), inspectQr: vi.fn(), redeemQr: vi.fn(), merchantAccess: vi.fn() }))
+const membershipMocks = vi.hoisted(() => ({ load: vi.fn() }))
+vi.mock('../src/features/rewards/membershipService', () => ({ loadMembershipTier: membershipMocks.load }))
 const voucherMocks = vi.hoisted(() => ({ load: vi.fn(), create: vi.fn(), cancel: vi.fn(), watch: vi.fn(), inspect: vi.fn(), redeem: vi.fn() }))
 vi.mock('../src/features/rewards/voucherPaymentService', () => ({ loadGeneralVouchers: voucherMocks.load, createVoucherQr: voucherMocks.create, cancelVoucherQr: voucherMocks.cancel, watchVoucherQr: voucherMocks.watch, inspectVoucherQr: voucherMocks.inspect, redeemVoucherQr: voucherMocks.redeem }))
 vi.mock('../src/contract/callable', () => ({ callableOperations: { commitSimulatedPurchase: commit } }))
@@ -31,6 +33,7 @@ beforeEach(async () => {
     platform: { value: navigator.platform },
     mediaDevices: { value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [] }) } },
   }))
+  membershipMocks.load.mockReset().mockResolvedValue({ name: 'Member', min: 0, voucherCents: 0, cashbackPercent: 0 })
   voucherMocks.load.mockReset().mockResolvedValue([])
   voucherMocks.create.mockReset(); voucherMocks.cancel.mockReset().mockResolvedValue(null); voucherMocks.watch.mockReset().mockReturnValue(vi.fn()); voucherMocks.inspect.mockReset(); voucherMocks.redeem.mockReset()
   vi.spyOn(BrowserQRCodeReader.prototype, 'decodeFromStream').mockResolvedValue({ stop: vi.fn() })
@@ -1157,4 +1160,26 @@ test('CDC connection loss does not claim a failed charge and a later confirmed c
   await act(async () => error())
   expect(container.querySelector('.qr-payment-progress h2')?.textContent).toBe('Payment successful')
   expect(paid).toHaveBeenCalledOnce()
+})
+
+test('Gold checkout shows and submits immediate cashback with a net payment allocation', async () => {
+  membershipMocks.load.mockResolvedValue({ name: 'Gold', min: 1500, voucherCents: 500, cashbackPercent: 5 })
+  commit.mockResolvedValue({ ok: true, result: { transactionId: 'discounted' } })
+  await renderPay(); await merchant(); await input('purchase-amount', '10')
+  await click('Select payment method'); await click('Debit / Credit Card')
+  expect(container.querySelector('.qr-checkout-footer')?.textContent).toContain('Gold cashback applied, SGD−0.50')
+  expect(container.querySelector('.qr-checkout-footer')?.textContent).toContain('Remaining to pay, SGD9.50')
+  await slideConfirm()
+  expect(commit.mock.calls[0][0].payload).toMatchObject({ amountCents: 1000, cashbackCents: 50, allocation: { otherCents: 950 } })
+})
+
+test('membership failure blocks confirmation and retry restores the current tier discount', async () => {
+  membershipMocks.load.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ name: 'Silver', min: 500, voucherCents: 200, cashbackPercent: 1 })
+  await renderPay(); await merchant(); await input('purchase-amount', '10')
+  await click('Select payment method'); await click('Debit / Credit Card')
+  expect(container.querySelector<HTMLInputElement>('.qr-confirm-slider input')!.disabled).toBe(true)
+  expect(container.textContent).toContain('Membership perks are unavailable')
+  await click('Retry membership')
+  expect(container.querySelector('.qr-checkout-footer')?.textContent).toContain('Remaining to pay, SGD9.90')
+  expect(container.querySelector<HTMLInputElement>('.qr-confirm-slider input')!.disabled).toBe(false)
 })

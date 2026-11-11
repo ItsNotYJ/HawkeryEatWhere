@@ -1,9 +1,9 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { User } from 'firebase/auth'
 
-const mocks = vi.hoisted(() => ({ getPoints: vi.fn(), getRecords: vi.fn() }))
+const mocks = vi.hoisted(() => ({ getPoints: vi.fn(), getRecords: vi.fn(), callable: vi.fn() }))
 vi.mock('../src/lib/firebase', () => ({ firebaseApp: {} }))
-vi.mock('firebase/functions', () => ({ getFunctions: vi.fn(), httpsCallable: () => async () => ({ data: { ok: true } }) }))
+vi.mock('firebase/functions', () => ({ getFunctions: vi.fn(), httpsCallable: mocks.callable }))
 vi.mock('../src/lib/firestore', () => ({ db: {} }))
 vi.mock('firebase/firestore', () => ({
   doc: (...path: unknown[]) => path,
@@ -95,4 +95,14 @@ test('membership query uses Singapore calendar boundaries and never treats a leg
 test('invalid annual credit data reports unavailable membership instead of a guessed total', async () => {
   mocks.getRecords.mockResolvedValueOnce({ docs: [] }).mockResolvedValueOnce({ docs: [] }).mockResolvedValueOnce({ docs: [] }).mockResolvedValueOnce({ docs: [{ data: () => ({ points: NaN }) }] })
   await expect(loadRewardsSnapshot(user)).rejects.toThrow('Invalid yearly points.')
+})
+
+test('saved points load in Functions mode without waiting for membership reconciliation', async () => {
+  vi.stubEnv('VITE_USE_REAL_FUNCTIONS', 'true')
+  try {
+    mocks.callable.mockImplementation(() => { throw new Error('Membership must not block points reads') })
+    mocks.getPoints.mockResolvedValue({ exists: () => true, data: () => ({ pointsBalance: 120 }) })
+    expect((await loadRewardsSnapshot(user)).pointsBalance).toBe(120)
+    expect(mocks.callable).not.toHaveBeenCalled()
+  } finally { vi.unstubAllEnvs() }
 })

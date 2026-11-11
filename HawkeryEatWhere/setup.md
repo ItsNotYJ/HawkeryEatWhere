@@ -510,3 +510,23 @@ Trail and directions routes show repeated chevrons in route order. The shared go
 Settings is the sixth bottom navigation tab. It reads the signed in account email from Firebase Authentication and the saved username from the existing owner profile. Failed profile reads offer retry and preserve Logout. Logout uses the existing Firebase sign out service and the confirmation required by UC 12. Cancellation keeps the session. Successful sign out returns to authentication and clears device location and route cache memory. Failed logout shows an error and allows retry.
 
 Run npm test for map viewport, route direction, cache lifetime and isolation, compass permission, Settings and authentication checks. A frontend deployment is sufficient for these changes. No new dependencies, Functions, Rules, secrets or persistent storage are required. Physical device sensor accuracy, mobile Safari and Chrome behaviour and live OneMap availability still require device verification.
+
+## Membership perks and immediate cashback
+
+Membership uses positive Hawker Points events in the Singapore calendar year, independent of redeemed points. Member has no perks. Silver starts at 500 points and grants a free 2 dollar General voucher and 1 percent cashback. Gold starts at 1500 points and grants a free 5 dollar General voucher and 5 percent cashback. Platinum starts at 3500 points and grants a free 10 dollar General voucher and 10 percent cashback.
+
+Each reached tier grants one free voucher per calendar year, including skipped tiers. Rewards displays saved points before reconciling missing current year tier vouchers in the background. Already issued tier vouchers skip reconciliation, including used or expired vouchers. A reconciliation failure preserves loaded points and offers retry. Checkout still verifies membership before confirming the discount. Trusted purchase and trail awards also issue newly earned tier vouchers within their existing atomic commit. Used and expired vouchers are never replaced in the same year. Free vouchers retain the standard 31 day validity and cost no points.
+
+Cashback is an immediate simulated discount on the amount remaining after reward vouchers. CDC funded amounts remain eligible. Round cashback down to whole cents. The tier before the purchase determines its rate. Points are earned on the amount after cashback. The receipt stores original amount, tier, rate, cashback and final amount paid, so later tier changes do not change historical receipts. Requests with a stale checkout discount are rejected for review before confirmation. Replays return the first committed result.
+
+Deploy the Functions together before rebuilding the frontend with VITE_USE_REAL_FUNCTIONS set to true.
+
+```sh
+npm run build
+npm --prefix functions run build
+npx firebase deploy --only functions:syncMembershipPerks,functions:commitSimulatedPurchase,functions:redeemCdcQr,functions:redeemVoucherQr,functions:advanceChallengeTrailProgress
+```
+
+No Firestore Rules change or manual balance migration is required. Run npm test for component and local simulation checks, and npm run test:firestore for trusted atomic operations and ownership checks.
+
+Acceptance scenarios cover FR HP 08 and UC 27 membership presentation, UC 23 receipts, and FR RWD 08 through 11 voucher storage and use. The requested free tier vouchers and immediate cashback extend the SRS membership benefits. Check Member with no discount, each higher tier with the configured rate, a skipped tier awarding all reached vouchers, repeated requests preserving one award, a purchase crossing a threshold applying its new rate only next time, voucher funded value earning no cashback, failed writes changing nothing and the Singapore year boundary resetting eligibility. Check the checkout retry state when membership retrieval fails or the quoted discount changes.

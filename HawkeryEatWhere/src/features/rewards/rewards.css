@@ -598,6 +598,7 @@
 .membership-tiers-banner h2 { margin: 0; font-family: var(--font-display); font-size: 24px; }
 .membership-tiers-banner header button { flex-shrink: 0; min-width: 44px; min-height: 44px; border: 1px solid var(--color-clay); border-radius: 50%; color: var(--color-ink); background: var(--color-cream); font-size: 24px; cursor: pointer; }
 .membership-tiers-banner p { font-size: 14px; }
+.membership-tiers-banner li p { margin: 4px 0 0; }
 .membership-tiers-banner ul { padding: 0; margin: 16px 0; list-style: none; }
 .membership-tiers-banner li { display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--color-clay); }
 .membership-tiers-banner .tier-icon { width: 32px; height: 32px; }

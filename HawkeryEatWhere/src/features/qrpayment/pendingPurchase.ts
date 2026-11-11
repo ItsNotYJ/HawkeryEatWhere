@@ -4,7 +4,7 @@ import { validateAllocation } from './money'
 export function readPendingPurchase(uid: string): CommitInput<PurchasePayload> | null {
   try {
     const value = JSON.parse(sessionStorage.getItem(`hew-pending-purchase-${uid}`) ?? 'null')
-    return value && typeof value.requestId === 'string' && value.payload && validateAllocation(value.payload.amountCents, value.payload.allocation) ? value : null
+    return value && typeof value.requestId === 'string' && value.payload && Number.isSafeInteger(value.payload.cashbackCents ?? 0) && (value.payload.cashbackCents ?? 0) >= 0 && validateAllocation(value.payload.amountCents - (value.payload.cashbackCents ?? 0), value.payload.allocation) ? value : null
   } catch { return null }
 }
 /** Saves or clears an owner pending request. Unavailable session storage does not prevent an in memory retry. */

@@ -82,13 +82,13 @@ export const CATEGORIES: readonly RewardCategory[] = [
 
 // Membership tiers (UC-27).
 
-export type Tier = { name: string; min: number }
+export type Tier = { name: string; min: number; voucherCents: number; cashbackPercent: number }
 
 export const TIERS: readonly Tier[] = [
-  { name: 'Member', min: 0 },
-  { name: 'Silver', min: 500 },
-  { name: 'Gold', min: 1500 },
-  { name: 'Platinum', min: 3500 },
+  { name: 'Member', min: 0, voucherCents: 0, cashbackPercent: 0 },
+  { name: 'Silver', min: 500, voucherCents: 200, cashbackPercent: 1 },
+  { name: 'Gold', min: 1500, voucherCents: 500, cashbackPercent: 5 },
+  { name: 'Platinum', min: 3500, voucherCents: 1000, cashbackPercent: 10 },
 ]
 
 export type TierProgress = {

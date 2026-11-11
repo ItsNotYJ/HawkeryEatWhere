@@ -1,4 +1,5 @@
-import { validateAllocation, TRANSACTION_LIMIT_CENTS, POINTS_PER_SGD } from '../../features/qrpayment/money'
+import { TIERS, tierFor } from '../../features/rewards/rewardsData'
+import { validateAllocation, TRANSACTION_LIMIT_CENTS, POINTS_PER_SGD, applyCashback } from '../../features/qrpayment/money'
 import { merchantSeed } from '../../features/qrpayment/merchantSeed'
 // src/contract/stubs/index.ts
 // In-repo stub implementation of CrossFeatureOperations against an in-memory model.
@@ -43,10 +44,14 @@ type Transaction = {
   simulated?: true
   voucherId?: string
   pointsEarned: number
+  originalAmountCents?: number
+  cashbackCents?: number
+  cashbackPercent?: number
+  membershipTier?: string
   pointsBalanceBefore?: number
   pointsBalanceAfter?: number
 }
-type Voucher = { voucherId: string; rewardId: string; costPoints: number; valueCents?: number; used?: boolean; expiry?: number }
+type Voucher = { title?: string; issuedAt?: number; voucherId: string; rewardId: string; costPoints: number; valueCents?: number; used?: boolean; expiry?: number }
 type Progress = { progressId: string; event: AdvanceProgressPayload['event']; completed: boolean }
 
 export type UserRecord = {
@@ -162,34 +167,53 @@ export function createStubOperations(deps: StubDeps = {}): CrossFeatureOperation
         (_uid, draft) => {
           const p = input.payload
           if (!p?.allocation) return err<PurchaseResult>('validation')
-          const { generalCents, supermarketCents, voucherCents } = p.allocation
+          const now = Date.now()
+          const year = new Date(now + 8 * 60 * 60 * 1000).getUTCFullYear()
+          const yearStart = Date.UTC(year, 0, 1) - 8 * 60 * 60 * 1000
+          const yearEnd = Date.UTC(year + 1, 0, 1) - 8 * 60 * 60 * 1000
+          const earned = draft.transactions.filter(record => record.at !== undefined && record.at >= yearStart && record.at < yearEnd).reduce((sum, record) => sum + record.pointsEarned, 0)
+          const tier = tierFor(earned).current
+          if (!validateAllocation(p.amountCents - (p.cashbackCents ?? 0), p.allocation)) return err<PurchaseResult>('validation')
+          const cashbackCents = Math.floor((p.amountCents - p.allocation.voucherCents) * tier.cashbackPercent / 100)
+          if (p.cashbackCents !== undefined && p.cashbackCents !== cashbackCents) return err<PurchaseResult>('conflict')
+          const paidCents = p.amountCents - cashbackCents
+          const allocation = p.cashbackCents === undefined ? applyCashback(p.allocation, cashbackCents) : p.allocation
+          const { generalCents, supermarketCents, voucherCents } = allocation
           if (draft.walletLinked === false && generalCents + supermarketCents > 0) return err<PurchaseResult>('conflict')
           const limit = p.transactionLimitCents ?? TRANSACTION_LIMIT_CENTS
           if (!Number.isSafeInteger(limit) || limit <= 0 || limit > 9_999_999) return err<PurchaseResult>('validation')
           const merchant = merchantSeed.find(m => m.id === p.merchantId)
           const voucher = draft.vouchers.find(v => v.voucherId === p.voucherId)
-          if (!merchant || !validateAllocation(p.amountCents, p.allocation) || p.amountCents > Math.min(limit, TRANSACTION_LIMIT_CENTS) || (!merchant.isSupermarket && supermarketCents > 0) || Boolean(p.voucherId) !== (voucherCents > 0)) return err<PurchaseResult>('validation')
+          if (!merchant || !validateAllocation(paidCents, allocation) || p.amountCents > Math.min(limit, TRANSACTION_LIMIT_CENTS) || (!merchant.isSupermarket && supermarketCents > 0) || Boolean(p.voucherId) !== (voucherCents > 0)) return err<PurchaseResult>('validation')
           if (voucherCents > 0 && (!voucher || voucher.used || voucher.valueCents !== voucherCents || (voucher.expiry !== undefined && voucher.expiry <= Date.now()))) return err<PurchaseResult>('conflict')
           const nextGeneral = draft.walletGeneralCents - generalCents
           const nextSupermarket = draft.walletSupermarketCents - supermarketCents
           if (nextGeneral < 0 || nextSupermarket < 0) return err<PurchaseResult>('conflict') // (R8 AC3)
 
-          const pointsEarned = Math.floor(p.amountCents * POINTS_PER_SGD / 100)
+          const pointsEarned = Math.floor(paidCents * POINTS_PER_SGD / 100)
           const transactionId = `txn_${draft.transactions.length + 1}`
           const txn: Transaction = {
             transactionId,
             merchantId: p.merchantId,
-            amountCents: p.amountCents,
-            allocation: p.allocation,
+            amountCents: paidCents, originalAmountCents: p.amountCents,
+            allocation,
             at: Date.now(), merchantName: merchant.name, stallNumber: merchant.stallNumber, centreId: merchant.centreId, simulated: true,
             ...(p.voucherId ? { voucherId: p.voucherId } : {}),
-            pointsEarned,
+            pointsEarned, cashbackCents, cashbackPercent: tier.cashbackPercent, membershipTier: tier.name,
           }
           draft.walletGeneralCents = nextGeneral
           draft.walletSupermarketCents = nextSupermarket
           draft.transactions.push(txn)
           draft.receipts.push({ ...txn, pointsBalanceBefore: draft.pointsBalance, pointsBalanceAfter: draft.pointsBalance + pointsEarned })
           draft.pointsBalance += pointsEarned
+          for (const reached of TIERS.filter(value => value.voucherCents > 0 && earned + pointsEarned >= value.min)) {
+            const voucherId = `tier_${year}_${reached.name}`
+            if (!draft.vouchers.some(value => value.voucherId === voucherId)) draft.vouchers.push({
+              voucherId, rewardId: `r_hew_${reached.voucherCents / 100}`, costPoints: 0,
+              title: `$${reached.voucherCents / 100} ${reached.name} General Voucher`, valueCents: reached.voucherCents,
+              used: false, issuedAt: now, expiry: now + 31 * 86400000,
+            })
+          }
           if (voucher) voucher.used = true
           return {
             ok: true,

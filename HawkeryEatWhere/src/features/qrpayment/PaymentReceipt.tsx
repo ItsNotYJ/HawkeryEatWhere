@@ -13,6 +13,8 @@ export default function PaymentReceipt({ receipt, onHome, returnLabel = 'Return 
         <p>Stall {receipt.stallNumber} · {receipt.centreId}</p>
         <p className="qr-receipt-date"><time dateTime={paidAt.toISOString()}>{paidAt.toLocaleString('en-SG', { timeZone: 'Asia/Singapore', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })} SGT</time></p>
       </header>
+      {(receipt.cashbackCents ?? 0) > 0 && <p className="qr-receipt-points"><span>Original amount</span><strong>SGD {formatCentsToSgd(receipt.originalAmountCents ?? receipt.amountCents + (receipt.cashbackCents ?? 0))}</strong></p>}
+      {receipt.cashbackPercent !== undefined && receipt.cashbackPercent > 0 && <p className="qr-receipt-points"><span>{receipt.membershipTier} cashback applied ({receipt.cashbackPercent}%)</span><strong>−SGD {formatCentsToSgd(receipt.cashbackCents ?? 0)}</strong></p>}
       <div className="qr-receipt-total"><span>Total paid</span><strong>SGD {formatCentsToSgd(receipt.amountCents)}</strong></div>
       <h3 className="qr-receipt-breakdown-title">Paid with</h3>
       <dl>{paymentParts.map(([label, cents]) => <div key={label}><dt>{label}</dt><dd>SGD {formatCentsToSgd(cents)}</dd></div>)}</dl>

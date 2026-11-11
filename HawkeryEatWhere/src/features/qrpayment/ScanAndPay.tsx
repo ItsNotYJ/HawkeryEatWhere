@@ -3,6 +3,8 @@ import { getOperations } from '../../contract/provider'
 import type { CommitInput, PurchasePayload } from '../../contract/featureInterfaces'
 import { callableOperations } from '../../contract/callable'
 import { loadGeneralVouchers } from '../rewards/voucherPaymentService'
+import { loadMembershipTier } from '../rewards/membershipService'
+import type { Tier } from '../rewards/rewardsData'
 import type { WalletVoucher } from '../rewards/rewardsData'
 import VoucherSheet from './VoucherSheet'
 import MerchantScanner from './MerchantScanner'
@@ -44,6 +46,16 @@ export default function ScanAndPay({ defaultPaymentMethod = null, fullScreen = f
     })
     return () => { active = false }
   }, [uid, stage, pending, voucherAttempt])
+  const [membership, setMembership] = useState<Tier | null>(null)
+  const [membershipError, setMembershipError] = useState(false)
+  const [membershipAttempt, setMembershipAttempt] = useState(0)
+  useEffect(() => {
+    if (stage !== 'checkout' || pending) return
+    let active = true
+    void loadMembershipTier(uid).then(tier => { if (active) { setMembership(tier); setMembershipError(false) } })
+      .catch(() => { if (active) { setMembership(null); setMembershipError(true) } })
+    return () => { active = false }
+  }, [uid, stage, pending, membershipAttempt])
   const [methodOpen, setMethodOpen] = useState(false)
   const [chosenPaymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null)
   const paymentMethod = chosenPaymentMethod ?? defaultPaymentMethod
@@ -67,13 +79,14 @@ export default function ScanAndPay({ defaultPaymentMethod = null, fullScreen = f
   const availableVouchers = vouchers.filter(voucher => voucher.expiresAt > now)
   const selectedVoucher = availableVouchers.find(voucher => voucher.voucherId === voucherId)
   const voucherApplied = pending?.payload.allocation.voucherCents ?? (total.ok ? Math.min(selectedVoucher?.faceValueCents ?? 0, total.cents) : 0)
-  const discountedTotal = total.ok ? Math.max(0, total.cents - voucherApplied) : 0
+  const cashbackCents = pending?.payload.cashbackCents ?? (total.ok ? Math.floor((total.cents - voucherApplied) * (membership?.cashbackPercent ?? 0) / 100) : 0)
+  const discountedTotal = total.ok ? Math.max(0, total.cents - voucherApplied - cashbackCents) : 0
   const cdcApplied = cdc.ok ? cdc.cents : 0
   const remaining = total.ok && cdc.ok ? Math.max(0, discountedTotal - cdc.cents) : 0
-  const checkoutKey = JSON.stringify([merchant?.id, amount, useCdc, cdcAmount, voucherId])
+  const checkoutKey = JSON.stringify([merchant?.id, amount, useCdc, cdcAmount, voucherId, cashbackCents])
   const validPayNowAmount = total.ok && cdc.ok && cdcApplied <= discountedTotal && cdcApplied <= eligibleBalance && remaining > 0
   const locked = busy || Boolean(pending)
-  const validationMessage = !total.ok
+  const validationMessage = !membership && !pending ? membershipError ? 'Membership perks are unavailable. Retry before confirming.' : 'Checking membership perks…' : !total.ok
     ? total.reason === 'empty' ? 'Enter an order amount.' : total.reason === 'too_many_dp' ? 'Use at most two decimal places.' : total.reason === 'over_limit' ? 'Order amount is too high.' : 'Order amount must be greater than zero.'
     : !cdc.ok ? 'Enter a nonnegative CDC amount with at most two decimal places.'
     : voucherId && !selectedVoucher && !pending ? 'Selected voucher is no longer available. Select another voucher or remove it.'
@@ -103,8 +116,8 @@ export default function ScanAndPay({ defaultPaymentMethod = null, fullScreen = f
       }
       const generalCents = Math.min(generalBalance, cdc.cents)
       const allocation = { generalCents, supermarketCents: cdc.cents - generalCents, voucherCents: voucherApplied, otherCents: remaining, cashCents: 0 }
-      if (!validateAllocation(checked.cents, allocation)) { setError('Allocation must equal the purchase total.'); return }
-      summary = { merchantId: merchant.id, amountCents: checked.cents, transactionLimitCents: TRANSACTION_LIMIT_CENTS, allocation, ...(selectedVoucher ? { voucherId: selectedVoucher.voucherId } : {}) }
+      if (!validateAllocation(checked.cents - cashbackCents, allocation)) { setError('Allocation must equal the purchase total.'); return }
+      summary = { merchantId: merchant.id, amountCents: checked.cents, cashbackCents, transactionLimitCents: TRANSACTION_LIMIT_CENTS, allocation, ...(selectedVoucher ? { voucherId: selectedVoucher.voucherId } : {}) }
     }
     committing.current = true; setBusy(true); setPaymentState('processing'); setMessage('Checking your payment details.'); setError('')
     // Pending retries keep their identifier because a previous attempt may already have committed.
@@ -141,9 +154,9 @@ export default function ScanAndPay({ defaultPaymentMethod = null, fullScreen = f
       setMessage('Your payment is complete. Your receipt is ready.')
       setPaymentState('success')
     } else {
-      const rejectedVoucher = input.payload.voucherId && (outcome.error.kind === 'conflict' || outcome.error.kind === 'validation')
-      if (rejectedVoucher) { setPending(null); savePendingPurchase(uid, null); setVoucherId(''); setVoucherAttempt(value => value + 1) }
-      setMessage(''); setError(rejectedVoucher ? 'Your voucher or payment amounts changed. Review checkout and confirm again.' : `Purchase not completed, ${outcome.error.kind}. Retry uses the same request identifier.`); setPaymentState('failure')
+      const reviewRequired = outcome.error.kind === 'conflict' || outcome.error.kind === 'validation'
+      if (reviewRequired) { setPending(null); savePendingPurchase(uid, null); setVoucherId(''); setVoucherAttempt(value => value + 1); setMembership(null); setMembershipAttempt(value => value + 1) }
+      setMessage(''); setError(reviewRequired ? 'Your membership, voucher or payment amounts changed. Review checkout and confirm again.' : `Purchase not completed, ${outcome.error.kind}. Retry uses the same request identifier.`); setPaymentState('failure')
     }
     committing.current = false; setBusy(false)
   }
@@ -187,9 +200,11 @@ export default function ScanAndPay({ defaultPaymentMethod = null, fullScreen = f
         {pending && <p role="status">Payment awaiting retry. Order details are locked to prevent a duplicate purchase.</p>}
         <footer className="qr-checkout-footer">
           <div><span>Voucher applied, SGD</span><span>{formatCentsToSgd(voucherApplied)}</span></div>
+          {cashbackCents > 0 && <div><span>{membership?.name ?? 'Membership'} cashback applied, SGD</span><span>−{formatCentsToSgd(cashbackCents)}</span></div>}
+          {membershipError && !pending && <button type="button" onClick={() => { setMembershipError(false); setMembershipAttempt(value => value + 1) }}>Retry membership</button>}
           <div><span>CDC applied, SGD</span><span>{formatCentsToSgd(cdcApplied)}</span></div>
           <div><strong>Remaining to pay, SGD</strong><strong>{formatCentsToSgd(remaining)}</strong></div>
-          <p className="qr-checkout-points">+{Math.floor((pending?.payload.amountCents ?? (total.ok ? total.cents : 0)) * POINTS_PER_SGD / 100)} Hawker Points · Simulated payment</p>
+          <p className="qr-checkout-points">+{Math.floor(((pending?.payload.amountCents ?? (total.ok ? total.cents : 0)) - cashbackCents) * POINTS_PER_SGD / 100)} Hawker Points · Simulated payment</p>
           {!pending && <p id="checkout-validation" className="qr-checkout-validation" role="status">{validationMessage}</p>}
           <ConfirmPaymentSlider disabled={!canConfirm} busy={busy} retry={Boolean(pending)} onConfirm={() => void confirm()} />
         </footer>

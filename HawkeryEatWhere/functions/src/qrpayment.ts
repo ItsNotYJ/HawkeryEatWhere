@@ -2,9 +2,10 @@ import { getApps, initializeApp } from 'firebase-admin/app'
 import { getFirestore, Timestamp, type Transaction } from 'firebase-admin/firestore'
 import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import type { CommitInput, OperationError, OperationResult, PurchasePayload, PurchaseResult } from '../../src/contract/featureInterfaces'
-import { CATALOGUE, type RewardCategory } from '../../src/features/rewards/rewardsData'
+import { prepareMembershipPerks } from './membership'
+import { CATALOGUE, tierFor, type RewardCategory } from '../../src/features/rewards/rewardsData'
 import { merchantSeed } from '../../src/features/qrpayment/merchantSeed'
-import { POINTS_PER_SGD, TRANSACTION_LIMIT_CENTS, validateAllocation } from '../../src/features/qrpayment/money'
+import { POINTS_PER_SGD, TRANSACTION_LIMIT_CENTS, validateAllocation, applyCashback } from '../../src/features/qrpayment/money'
 import { trailsPurchaseHook } from './advanceChallengeTrailProgress'
 if (!getApps().length) initializeApp()
 const db = getFirestore()
@@ -31,7 +32,7 @@ export async function commitPurchase(uid: string | undefined, input: CommitInput
       const p = input.payload
       const merchant = merchantSeed.find(m => m.id === p?.merchantId)
       const limit = p?.transactionLimitCents ?? TRANSACTION_LIMIT_CENTS
-      if (!p || !merchant || !Number.isSafeInteger(limit) || limit <= 0 || limit > 9_999_999 || !validateAllocation(p.amountCents, p.allocation) || p.amountCents > Math.min(limit, TRANSACTION_LIMIT_CENTS) || (!merchant.isSupermarket && p.allocation.supermarketCents > 0) || Boolean(p.voucherId) !== (p.allocation.voucherCents > 0) || (p.voucherId && !/^[a-zA-Z0-9_-]{1,128}$/.test(p.voucherId))) return error<PurchaseResult>('validation')
+      if (!p || !merchant || !Number.isSafeInteger(limit) || limit <= 0 || limit > 9_999_999 || !Number.isSafeInteger(p.amountCents) || p.amountCents <= 0 || (p.cashbackCents !== undefined && (!Number.isSafeInteger(p.cashbackCents) || p.cashbackCents < 0 || p.cashbackCents >= p.amountCents)) || !validateAllocation(p.amountCents - (p.cashbackCents ?? 0), p.allocation) || p.amountCents > Math.min(limit, TRANSACTION_LIMIT_CENTS) || (!merchant.isSupermarket && p.allocation.supermarketCents > 0) || Boolean(p.voucherId) !== (p.allocation.voucherCents > 0) || (p.voucherId && !/^[a-zA-Z0-9_-]{1,128}$/.test(p.voucherId))) return error<PurchaseResult>('validation')
       const walletRef = owner.collection('wallet').doc('cdc')
       const pointsRef = owner.collection('loyalty').doc('points')
       const walletSnapshot = await transaction.get(walletRef)
@@ -42,27 +43,35 @@ export async function commitPurchase(uid: string | undefined, input: CommitInput
       const wallet = walletSnapshot.data()
       const general = wallet?.generalCents ?? 0
       const supermarket = wallet?.supermarketCents ?? 0
-      const { generalCents, supermarketCents, voucherCents } = p.allocation
+      const membership = await prepareMembershipPerks(transaction, db, uid, 0, now)
+      const tier = tierFor(membership.earned).current
+      const cashbackCents = Math.floor((p.amountCents - p.allocation.voucherCents) * tier.cashbackPercent / 100)
+      if (p.cashbackCents !== undefined && p.cashbackCents !== cashbackCents) return error<PurchaseResult>('conflict')
+      const allocation = p.cashbackCents === undefined ? applyCashback(p.allocation, cashbackCents) : p.allocation
+      const paidCents = p.amountCents - cashbackCents
+      const { generalCents, supermarketCents, voucherCents } = allocation
       if (generalCents + supermarketCents > 0 && wallet?.linked === false) return error<PurchaseResult>('conflict')
       if (!Number.isSafeInteger(general) || !Number.isSafeInteger(supermarket) || general < generalCents || supermarket < supermarketCents || (generalCents > 0 && (!wallet?.generalExpiry || wallet.generalExpiry.toMillis() <= now.toMillis())) || (supermarketCents > 0 && (!wallet?.supermarketExpiry || wallet.supermarketExpiry.toMillis() <= now.toMillis()))) return error<PurchaseResult>('conflict')
       const voucher = voucherSnapshot?.data()
       if (voucherRef && (!voucher || voucher.used || !Number.isSafeInteger(voucher.valueCents) || voucher.valueCents <= 0 || voucherCents !== Math.min(voucher.valueCents, p.amountCents) || !CATALOGUE.some(reward => reward.id === voucher.rewardId && reward.category === voucherCategory) || (voucherCategory === 'Supermarket' && !merchant.isSupermarket) || (!voucher.expiry || voucher.expiry.toMillis() <= now.toMillis()))) return error<PurchaseResult>('conflict')
       const progress = await progressHook(transaction, uid, p, transactionRef.id)
-      const pointsEarned = Math.floor(p.amountCents * POINTS_PER_SGD / 100)
-      const pointsBalance = pointsSnapshot.data()?.pointsBalance ?? 0
+      const pointsEarned = Math.floor(paidCents * POINTS_PER_SGD / 100)
+      const bonusPoints = progress.bonusPoints ?? 0
+      const pointsData = pointsSnapshot.data()
+      const pointsBalance = pointsData?.year && pointsData.year !== membership.year ? 0 : pointsData?.pointsBalance ?? 0
       if (!Number.isSafeInteger(pointsBalance) || pointsBalance < 0) return error<PurchaseResult>('conflict')
-      const record = { transactionId: transactionRef.id, merchantId: merchant.id, merchantName: merchant.name, stallNumber: merchant.stallNumber, centreId: merchant.centreId, amountCents: p.amountCents, allocation: p.allocation, pointsEarned, at: now, simulated: true, ...(p.voucherId ? { voucherId: p.voucherId } : {}) }
+      const record = { transactionId: transactionRef.id, merchantId: merchant.id, merchantName: merchant.name, stallNumber: merchant.stallNumber, centreId: merchant.centreId, amountCents: paidCents, originalAmountCents: p.amountCents, allocation, pointsEarned, cashbackCents, cashbackPercent: tier.cashbackPercent, membershipTier: tier.name, at: now, simulated: true, ...(p.voucherId ? { voucherId: p.voucherId } : {}) }
       if (generalCents + supermarketCents > 0) {
         transaction.update(walletRef, { generalCents: general - generalCents, supermarketCents: supermarket - supermarketCents })
         transaction.set(owner.collection('walletEvents').doc(transactionRef.id), { kind: 'deduction', generalDeltaCents: -generalCents, supermarketDeltaCents: -supermarketCents, reason: transactionRef.id, at: now })
       }
       transaction.set(transactionRef, record)
       // Trail or challenge bonus points from the progress hook land in the same points write.
-      const bonusPoints = progress.bonusPoints ?? 0
       transaction.set(owner.collection('receipts').doc(transactionRef.id), { ...record, cdcAppliedCents: generalCents + supermarketCents, voucherAppliedCents: voucherCents, pointsBalanceBefore: pointsBalance, pointsBalanceAfter: pointsBalance + pointsEarned + bonusPoints })
-      transaction.set(pointsRef, { pointsBalance: pointsBalance + pointsEarned + bonusPoints, simulated: true }, { merge: true })
+      transaction.set(pointsRef, { pointsBalance: pointsBalance + pointsEarned + bonusPoints, pointsEarnedYear: membership.earned + pointsEarned + bonusPoints, year: membership.year, simulated: true }, { merge: true })
       transaction.set(owner.collection('pointEvents').doc(transactionRef.id), { points: pointsEarned, reason: `Purchase at ${merchant.name}`, source: { kind: 'purchase', id: transactionRef.id }, balanceAfter: pointsBalance + pointsEarned, at: now, simulated: true })
       if (voucherRef) transaction.update(voucherRef, { used: true, usedAt: now, transactionId: transactionRef.id })
+      membership.apply(pointsEarned + bonusPoints)
       progress.apply()
       const result: PurchaseResult = { transactionId: transactionRef.id, pointsEarned, walletBalanceCents: general + supermarket - generalCents - supermarketCents, ...(p.voucherId ? { voucherId: p.voucherId } : {}), ...(progress.progressId ? { progressId: progress.progressId } : {}) }
       transaction.set(marker, { result })

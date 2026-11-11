@@ -35,6 +35,8 @@ export type PurchasePayload = {
     cashCents: Cents
   } // sums to amountCents
   voucherId?: string
+  // Expected immediate discount, the server verifies it and allocations sum to the net amount.
+  cashbackCents?: Cents
   transactionLimitCents?: Cents
 }
 export type PurchaseResult = {

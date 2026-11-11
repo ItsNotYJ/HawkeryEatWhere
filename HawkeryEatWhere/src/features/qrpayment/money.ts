@@ -27,3 +27,17 @@ export function validateAllocation(total: number, allocation: Allocation): boole
 export function eligibleCdcCents(wallet: { generalCents: number; supermarketCents: number }, isSupermarket: boolean): number {
   return wallet.generalCents + (isSupermarket ? wallet.supermarketCents : 0)
 }
+
+/** Applies immediate cashback to non voucher funding, preserving category order and integer cents. Throws if funding cannot cover cashback. */
+export function applyCashback(allocation: Allocation, cashbackCents: number): Allocation {
+  if (!Number.isSafeInteger(cashbackCents) || cashbackCents < 0 || Object.values(allocation).some(value => !Number.isSafeInteger(value) || value < 0)) throw new Error('Invalid cashback allocation.')
+  const result = { ...allocation }
+  let remaining = cashbackCents
+  for (const key of ['otherCents', 'cashCents', 'generalCents', 'supermarketCents'] as const) {
+    const deduction = Math.min(result[key], remaining)
+    result[key] -= deduction
+    remaining -= deduction
+  }
+  if (remaining !== 0) throw new Error('Invalid cashback allocation.')
+  return result
+}
